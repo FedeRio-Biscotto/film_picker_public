@@ -1,0 +1,111 @@
+# ===========================
+# Flutter / Dart standard
+# ===========================
+build/
+.dart_tool/
+.pub-cache/
+.pub/
+.packages
+.flutter-plugins
+.flutter-plugins-dependencies
+/flutter-versions
+coverage/
+**/doc/api/
+**/ios/Flutter/.last_build_id
+app.*.symbols
+app.*.map.json
+
+# Plugin generati
+**/GeneratedPluginRegistrant.*
+**/generated_plugin_registrant.*
+**/generated_plugins.cmake
+**/generated_plugin_registrant.cc
+**/generated_plugin_registrant.h
+**/.plugin_symlinks/
+**/flutter/ephemeral/
+ios/Flutter/ephemeral/
+macos/Flutter/ephemeral/
+
+# ===========================
+# IDE
+# ===========================
+.idea/
+.vscode/
+*.iml
+*.ipr
+*.iws
+
+# ===========================
+# Android
+# ===========================
+android/.gradle/
+android/.kotlin/
+android/app/debug/
+android/app/profile/
+android/app/release/
+android/captures/
+android/gradlew
+android/gradlew.bat
+android/gradle/wrapper/gradle-wrapper.jar
+google-services.json
+
+# ===========================
+# iOS / macOS
+# ===========================
+ios/Pods/
+ios/.symlinks/
+ios/**/xcuserdata/
+ios/Flutter/Generated.xcconfig
+ios/Flutter/flutter_export_environment.sh
+macos/Pods/
+macos/**/xcuserdata/
+GoogleService-Info.plist
+
+# ===========================
+# Credenziali e segreti
+# ===========================
+.env
+.env.*
+key.properties
+*.jks
+*.keystore
+local.properties
+secrets/
+
+# ===========================
+# Database locali
+# ===========================
+*.db
+*.sqlite
+*.sqlite3
+
+# ===========================
+# Log e temporanei
+# ===========================
+*.log
+__run_*.log
+debug.log
+_tmp_*
+*.tmp
+*.swp
+.audit_extract*
+*.jsonl*
+
+# ===========================
+# Python (ausiliari)
+# ===========================
+__pycache__/
+*.pyc
+
+# ===========================
+# OS
+# ===========================
+.DS_Store
+Thumbs.db
+
+# ===========================
+# graphify: ignora tutto tranne il grafico pubblico
+# ===========================
+graphify-out/*
+!graphify-out/graphpublic.html
+.graphify-stubs/

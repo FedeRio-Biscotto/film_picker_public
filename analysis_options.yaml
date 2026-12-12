@@ -1,0 +1,21 @@
+# Analysis options for the film_picker app.
+# flutter_lints (regola di base Flutter) + strict-casts mantenuto.
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  errors:
+    missing_required_param: error
+    invalid_assignment: error
+    todo: ignore
+
+  exclude:
+    - build/**
+    - android/**
+    - ios/**
+    - web/**
+    - windows/**
+    - macos/**
+    - linux/**
+
+  language:
+    strict-casts: true
