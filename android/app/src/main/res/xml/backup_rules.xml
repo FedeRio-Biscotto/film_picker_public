@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Regole di Auto Backup (Android < 12).
+
+     Il secure storage di flutter_secure_storage NON deve finire nel backup:
+     i valori sono cifrati con una chiave AES avvolta dalla coppia RSA
+     dell'AndroidKeyStore, che NON sopravvive a disinstallazione/ripristino.
+     Ripristinare i prefs con dati cifrati con la vecchia chiave produce
+     BadPaddingException in decrypt ("Impossibile leggere la chiave salvata",
+     bug del 15/12/2026). Esclusi solo i prefs del secure storage: il DB
+     (liste, cronologia, impostazioni) continua ad essere salvato. -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="FlutterSecureStorage.xml"/>
+    <exclude domain="sharedpref" path="FlutterSecureKeyStorage.xml"/>
+</full-backup-content>

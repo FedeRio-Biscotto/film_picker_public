@@ -158,7 +158,7 @@ paid products or services are not allowed** without the author's permission.
 ## Tests
 
 ```
-flutter test        # 228 tests (unit + widget)
+flutter test        # 234 tests (unit + widget)
 flutter analyze
 dart format lib test
 ```

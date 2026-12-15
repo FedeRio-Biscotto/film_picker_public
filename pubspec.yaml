@@ -1,7 +1,10 @@
 name: film_picker
 description: App cross-platform per scegliere il film della serata (random, couples, serata tra amici)
 publish_to: 'none'
-version: 1.0.0+1
+# Build number da 2002: i device aggiornati dalla 1.0.0 hanno versionCode 2001
+# (offset ABI del plugin Flutter nelle build --split-per-abi: arm64 = 2*1000+1).
+# Tenere il build number sopra 2001 per consentire install -r senza downgrade.
+version: 1.0.1+2002
 
 environment:
   sdk: '>=3.0.0 <4.0.0'

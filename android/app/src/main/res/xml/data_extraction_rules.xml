@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Regole di backup/estrazione dati per Android 12+ (take precedence su
+     backup_rules.xml). Vedi backup_rules.xml per la motivazione: il secure
+     storage non è ripristinabile (chiavi RSA nell'AndroidKeyStore) e un
+     restore incoerente manda il decrypt in BadPaddingException. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="FlutterSecureStorage.xml"/>
+        <exclude domain="sharedpref" path="FlutterSecureKeyStorage.xml"/>
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="FlutterSecureStorage.xml"/>
+        <exclude domain="sharedpref" path="FlutterSecureKeyStorage.xml"/>
+    </device-transfer>
+</data-extraction-rules>

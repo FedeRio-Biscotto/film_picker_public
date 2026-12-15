@@ -160,7 +160,7 @@ o servizi a pagamento non sono consentiti** senza permesso dell'autore.
 ## Test
 
 ```
-flutter test        # 228 test (unit + widget)
+flutter test        # 234 test (unit + widget)
 flutter analyze
 dart format lib test
 ```

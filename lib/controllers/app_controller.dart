@@ -91,7 +91,24 @@ class AppController extends ChangeNotifier {
       apiKey = await _secure.read(key: kSecureKeyName) ?? '';
     } catch (e) {
       apiKey = '';
-      secureStorageError = 'Impossibile leggere la chiave salvata: $e';
+      // Auto-riparazione: su Android la voce è cifrata con una chiave AES
+      // avvolta dalla coppia RSA dell'AndroidKeyStore, che NON sopravvive a
+      // disinstallazione/ripristino. Se i dati ripristinati da backup sono
+      // incoerenti con la nuova chiave (BadPaddingException in decrypt) la
+      // voce è illeggibile per sempre: la cancelliamo, così il salvataggio
+      // successivo riparte pulito.
+      var bonifica = false;
+      try {
+        await _secure.delete(key: kSecureKeyName);
+        bonifica = true;
+      } catch (_) {
+        // Neppure la cancellazione è passata: l'errore resta grezzo.
+      }
+      secureStorageError = bonifica
+          ? 'Impossibile leggere la chiave salvata (dati corrotti, ad es. '
+              'ripristino da backup dopo una reinstallazione). La voce '
+              'corrotta è stata rimossa: salva di nuovo la chiave API.'
+          : 'Impossibile leggere la chiave salvata: $e';
     }
     if (apiKey.isEmpty && secureStorageError == null) {
       // Migrazione: chiave legacy salvata in chiaro nel DB (vecchia versione
@@ -174,6 +191,9 @@ class AppController extends ChangeNotifier {
     } else {
       await _secure.write(key: kSecureKeyName, value: apiKey);
     }
+    // Il salvataggio è riuscito: l'eventuale errore di lettura iniziale
+    // (voce corrotta bonificata in [init]) non è più rilevante.
+    secureStorageError = null;
     _service = null; // invalida la cache del servizio
     notifyListeners();
   }
@@ -182,6 +202,7 @@ class AppController extends ChangeNotifier {
   Future<void> clearApiKey() async {
     apiKey = '';
     await _secure.delete(key: kSecureKeyName);
+    secureStorageError = null;
     _service = null;
     notifyListeners();
   }
