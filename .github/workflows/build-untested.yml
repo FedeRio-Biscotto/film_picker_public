@@ -1,0 +1,90 @@
+name: build-untested-platforms
+
+# Build delle piattaforme non producibili da Windows:
+#  - Linux (ubuntu-latest)
+#  - iOS NON firmato (macos-latest): l'IPA senza firma non è installabile
+#    senza un account Apple / ri-firma; serve come artefatto completeness.
+# Windows e Android si buildano localmente.
+#
+# Avvio manuale: Actions -> "build-untested-platforms" -> Run workflow,
+# indicando il tag della release a cui allegare gli asset (es. v1.0.1).
+# Automatico: a ogni tag v*.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag della release a cui allegare gli asset (es. v1.0.1)'
+        required: true
+        default: 'v1.0.1'
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+env:
+  FLUTTER_VERSION: '3.50.1'
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+      - name: Installa dipendenze desktop Linux
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev
+      - name: pub get
+        run: flutter pub get
+      - name: Build Linux
+        run: flutter build linux --release
+      - name: Pacchettizza
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          cd build/linux/x64/release/bundle
+          tar -czf "$GITHUB_WORKSPACE/film-picker-${TAG}-linux-x64.tar.gz" .
+      - name: Carica sulla release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          gh release upload "$TAG" "film-picker-${TAG}-linux-x64.tar.gz" --clobber --repo "$GITHUB_REPOSITORY"
+
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+      - name: pub get
+        run: flutter pub get
+      - name: Build iOS (non firmato)
+        run: flutter build ipa --no-codesign
+      - name: Raccogli artefatto
+        id: collect
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          if compgen -G "build/ios/ipa/*.ipa" > /dev/null; then
+            cp build/ios/ipa/*.ipa "film-picker-${TAG}-ios-unsigned.ipa"
+            echo "name=film-picker-${TAG}-ios-unsigned.ipa" >> "$GITHUB_OUTPUT"
+          elif [ -d "build/ios/iphoneos/Runner.app" ]; then
+            (cd build/ios/iphoneos && zip -qr "$GITHUB_WORKSPACE/film-picker-${TAG}-ios-unsigned.zip" Runner.app)
+            echo "name=film-picker-${TAG}-ios-unsigned.zip" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Nessun artefatto iOS trovato"
+            exit 1
+          fi
+      - name: Carica sulla release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          gh release upload "$TAG" "${{ steps.collect.outputs.name }}" --clobber --repo "$GITHUB_REPOSITORY"
