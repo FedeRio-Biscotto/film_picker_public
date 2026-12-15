@@ -201,3 +201,20 @@ browser o il file manager.
 - I film "demo" hanno id negativi: non vengono arricchiti né cacheati come reali.
 - La cronologia della Modalità 1 tiene gli ultimi 5 film estratti; le estrazioni delle altre
   modalità non la alimentano (restano disponibili le liste dedicated).
+
+## Segnalazioni e supporto
+
+Le release per **Windows, Linux e iOS** sono in fase di test: potrebbero contenere
+problemi non ancora rilevati (la build Android è quella più collaudata).
+
+Hai trovato un bug o un comportamento anomalo? Apri una **issue** sulla repository:
+<https://github.com/FedeRio-Biscotto/Film_Picker_public/issues>
+
+Nell'issue indica:
+
+- dispositivo e sistema operativo (es. Oppo ColorOS 14, Windows 11, Ubuntu 24.04);
+- versione dell'app (Impostazioni → Info / Crediti);
+- passi per riprodurre il problema.
+
+Non serve alcun dato personale: le issue usano il tuo account GitHub e non richiedono
+email o altri contatti.

@@ -199,3 +199,20 @@ external sources", …).
 - "Demo" movies have negative ids: they are not enriched nor cached as real ones.
 - Mode 1's history keeps the last 5 drawn movies; draws from the other
   modes do not feed it (the dedicated lists remain available).
+
+## Bugs and support
+
+The **Windows, Linux and iOS** releases are in testing: they may contain issues that
+have not been detected yet (the Android build is the most battle-tested one).
+
+Found a bug or unexpected behaviour? Open an **issue** on the repository:
+<https://github.com/FedeRio-Biscotto/Film_Picker_public/issues>
+
+In the issue, include:
+
+- your device and OS (e.g. Oppo ColorOS 14, Windows 11, Ubuntu 24.04);
+- the app version (Settings → Info / Credits);
+- the steps to reproduce.
+
+No personal data is needed: issues use your GitHub account and require no email or
+other contact details.
