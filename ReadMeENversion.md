@@ -165,6 +165,24 @@ dart format lib test
 
 The tests use `MemoryDatabase` and fake services: no network calls, no API key.
 
+## Installation
+
+Film Picker is not on Google Play: install it from the release APK.
+
+**With Obtainium (recommended, automatic updates):** install
+[Obtainium](https://github.com/ImranR98/Obtainium/releases), tap **"+"**,
+choose **"Add app from URL"**, paste
+`https://github.com/FedeRio-Biscotto/Film_Picker_public`, select **Film
+Picker**, choose the latest release and tap **Install**. Obtainium will then
+offer updates automatically (auto-update can be enabled in its settings); app
+data (favorites, lists, API key) is preserved across updates.
+
+**Manually:** go to the
+[Releases page](https://github.com/FedeRio-Biscotto/Film_Picker_public/releases),
+download `film-picker-<version>.apk` (universal) from the latest release and
+open it from the file manager. You will need to allow "install unknown apps"
+for the app you open the file with; the wording varies by manufacturer.
+
 ## Running
 
 ```

@@ -167,6 +167,31 @@ dart format lib test
 
 I test usano `MemoryDatabase` e servizi fake: nessuna chiamata di rete, nessuna API key.
 
+## Installazione
+
+Film Picker non è su Google Play: si installa dal file APK della release.
+
+### Con Obtainium (consigliato — aggiornamenti automatici)
+
+1. Installa [Obtainium](https://github.com/ImranR98/Obtainium/releases) (APK o da F-Droid).
+2. Apri Obtainium, tocca **"+"** in basso → **"Aggiungi app da URL"**.
+3. Incolla: `https://github.com/FedeRio-Biscotto/Film_Picker_public`
+4. Seleziona **Film Picker**, scegli l'ultima release e tocca **Installa**.
+5. Da lì in poi Obtainium trova da solo le nuove versioni e propone
+   l'aggiornamento (attivabile l'auto-update dalle impostazioni dell'app).
+
+I dati (preferiti, liste, chiave API) si conservano agli aggiornamenti.
+
+### A mano, senza Obtainium
+
+1. Vai su [Releases](https://github.com/FedeRio-Biscotto/Film_Picker_public/releases).
+2. Scarica `film-picker-<versione>.apk` (APK universal) dall'ultima release.
+3. Aprilo dal file manager e conferma.
+
+Per installare APK fuori dal Play Store serve consentire **"Installa app
+sconosciute"** all'app da cui apri il file (browser o file manager); la
+dicitura cambia secondo il produttore.
+
 ## Esecuzione
 
 ```
