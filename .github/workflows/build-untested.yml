@@ -59,7 +59,7 @@ jobs:
           gh release upload "$TAG" "film-picker-${TAG_NUM}-linux-x64.tar.gz" --clobber --repo "$GITHUB_REPOSITORY"
 
   ios:
-    runs-on: macos-13
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
