@@ -37,6 +37,12 @@ class AppController extends ChangeNotifier {
   /// 'theme_mode'; i valori sconosciuti o assenti cadono su [ThemeMode.system].
   ThemeMode themeMode = ThemeMode.system;
 
+  /// Tutorial in-app attivo: al primo avvio post-installazione è ON (default).
+  /// Va a OFF quando l'utente preme l'ultimo "Ok" o "Salta tutorial"; se
+  /// l'app si chiude a metà resta ON e riparte dal primo passo. Persistito
+  /// nel DB con la chiave 'tutorial_enabled'.
+  bool tutorialEnabled = true;
+
   /// Film già visti (caricati in [init], aggiornati da [markWatched] /
   /// [removeWatchedItem]). shared tra modalità: la Modalità 1 li esclude dai
   /// candidati, il dettaglio film mostra lo stato.
@@ -112,6 +118,13 @@ class AppController extends ChangeNotifier {
       themeMode = ThemeMode.system;
     }
     try {
+      // Assente (primo avvio) → tutorial ON.
+      tutorialEnabled =
+          (await db.getSetting('tutorial_enabled') ?? 'true') == 'true';
+    } catch (_) {
+      tutorialEnabled = true;
+    }
+    try {
       watched = await db.getWatched();
     } catch (_) {
       watched = [];
@@ -125,6 +138,21 @@ class AppController extends ChangeNotifier {
       watchlist = await db.getWatchlist();
     } catch (_) {
       watchlist = [];
+    }
+    // Pulizia all'avvio: un film già visto non appartiene a "Da vedere"
+    // (potrebbe esserci finito da una versione precedente, o essere stato
+    // segnato visto da un'altra schermata). Si rimuove anche dal DB.
+    try {
+      final stale = watchlist.where(isWatched).toList();
+      if (stale.isNotEmpty) {
+        for (final m in stale) {
+          final rowId = m.rowId;
+          if (rowId != null) await db.removeWatchlistMovie(rowId);
+        }
+        watchlist = await db.getWatchlist();
+      }
+    } catch (_) {
+      // DB non leggibile: si mantiene la lista caricata.
     }
     _service = null; // invalida eventuali cache stale
     initialized = true;
@@ -205,6 +233,24 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  /// Attiva/disattiva il tutorial in-app. Stesso pattern di [setForceMock]:
+  /// aggiornamento ottimistico + notifyListeners, poi persistenza; se la
+  /// persistenza fallisce il campo torna al valore precedente e viene
+  /// lanciata un'eccezione da mostrare in UI.
+  Future<void> setTutorialEnabled(bool value) async {
+    final previous = tutorialEnabled;
+    tutorialEnabled = value;
+    notifyListeners();
+    try {
+      await db.setSetting('tutorial_enabled', value ? 'true' : 'false');
+    } catch (e) {
+      // Persistenza non riuscita: ripristina il flag per coerenza UI/DB.
+      tutorialEnabled = previous;
+      notifyListeners();
+      throw Exception('Impostazione non salvata: $e');
+    }
+  }
+
   // --- Film "già visti" ---
 
   /// True se il film risulta già visto: match per tmdbId (film reali) o per
@@ -228,6 +274,10 @@ class AppController extends ChangeNotifier {
   }
 
   /// Segna il film come visto. No-op se già visto.
+  ///
+  /// Rimuove anche il film da "Da vedere": un film visto non resta nella
+  /// lista (DB e cache in memoria), così i contatori delle schede si
+  /// aggiornano subito.
   Future<void> markWatched(Movie movie) async {
     if (isWatched(movie)) return;
     await db.addWatched(WatchedItem(
@@ -236,10 +286,31 @@ class AppController extends ChangeNotifier {
       watchedAt: DateTime.now().millisecondsSinceEpoch,
     ));
     watched = await db.getWatched();
+    await _rimuoviDaWatchlistSePresente(movie);
     notifyListeners();
     // Arricchimento snapshot in background (P7): il film appena salvato in
     // una lista entra in `movies` con il runtime recuperato una sola volta.
     unawaited(ensureMovieSnapshot(movie));
+  }
+
+  /// Rimuove il film da "Da vedere" (riga DB + cache) se presente.
+  ///
+  /// Legge dal DB invece di fidarsi solo della cache in memoria: la cache
+  /// può essere vuota o stantia e la riga DB è la fonte di verità.
+  Future<void> _rimuoviDaWatchlistSePresente(Movie movie) async {
+    final List<Movie> righe;
+    try {
+      righe = await db.getWatchlist();
+    } catch (_) {
+      return;
+    }
+    final matches = righe.where((m) => _stessoFilm(m, movie)).toList();
+    if (matches.isEmpty) return;
+    for (final m in matches) {
+      final rowId = m.rowId;
+      if (rowId != null) await db.removeWatchlistMovie(rowId);
+    }
+    watchlist = await db.getWatchlist();
   }
 
   /// Toglie un film dai "già visti" (da riga DB).
@@ -288,7 +359,8 @@ class AppController extends ChangeNotifier {
   bool isFavorite(Movie movie) => favorites.any((m) => _stessoFilm(m, movie));
 
   /// Il film è in "da vedere"?
-  bool isInWatchlist(Movie movie) => watchlist.any((m) => _stessoFilm(m, movie));
+  bool isInWatchlist(Movie movie) =>
+      watchlist.any((m) => _stessoFilm(m, movie));
 
   /// "Preferiti": aggiunge il film se manca, lo toglie se c'è già. Mai due
   /// volte lo stesso film in lista.
@@ -313,8 +385,8 @@ class AppController extends ChangeNotifier {
     unawaited(_arricchisciERiccarica(movie, loadWatchlist));
   }
 
-  Future<void> _removeFromList(
-      List<Movie> list, Movie movie, {required bool isFavorites}) async {
+  Future<void> _removeFromList(List<Movie> list, Movie movie,
+      {required bool isFavorites}) async {
     Movie? match;
     for (final m in list) {
       if (_stessoFilm(m, movie)) {

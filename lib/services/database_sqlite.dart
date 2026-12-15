@@ -59,6 +59,15 @@ class SqliteDatabase implements AppDatabase {
     final dir = Platform.isWindows
         ? await getApplicationSupportDirectory()
         : await getApplicationDocumentsDirectory();
+    // Primo avvio su macchina pulita: la cartella del database potrebbe non
+    // esistere ancora. getApplicationSupportDirectory/Documents la crea già
+    // (path_provider_windows: Directory.create(recursive: true)), ma lo
+    // rendiamo esplicito e cross-platform così l'app non dipende dal
+    // comportamento del plugin: se la cartella manca viene creata, e se la
+    // creazione fallisce (permessi) l'errore è immediato e localizzato.
+    if (!dir.existsSync()) {
+      await dir.create(recursive: true);
+    }
     final path = p.join(dir.path, _dbName);
     _db = await openDatabase(
       path,
@@ -581,6 +590,23 @@ class SqliteDatabase implements AppDatabase {
   @override
   Future<void> addWatched(WatchedItem item) async {
     await init();
+    // Dedup a livello DB: lo stesso film non finisce due volte in "visti"
+    // (match per tmdb_id oppure per titolo, come nella UI). Nessuna modifica
+    // allo schema: i dati esistenti restano validi.
+    final existing = item.tmdbId != null
+        ? await _database.query(
+            'watched',
+            where: 'tmdb_id = ? OR title = ?',
+            whereArgs: [item.tmdbId, item.title],
+            limit: 1,
+          )
+        : await _database.query(
+            'watched',
+            where: 'title = ?',
+            whereArgs: [item.title],
+            limit: 1,
+          );
+    if (existing.isNotEmpty) return;
     final map = item.toMap();
     map.remove('id');
     await _database.insert('watched', map);

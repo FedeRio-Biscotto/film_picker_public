@@ -2,15 +2,41 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../controllers/app_controller.dart';
+import '../tutorial/tutorial_controller.dart';
+import '../tutorial/tutorial_targets.dart';
 import 'couples_screen.dart';
 import 'friends_screen.dart';
 import 'lists_screen.dart';
 import 'random_screen.dart';
+import 'search_screen.dart';
 import 'settings_screen.dart';
 
 /// Home: le tre modalità + liste salvate + impostazioni.
-class HomeScreen extends StatelessWidget {
+///
+/// StatefulWidget solo per l'avvio automatico del tutorial al primo passo
+/// (flag `tutorialEnabled` ON): parte dalla home quando l'albero è montato.
+class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  @override
+  void initState() {
+    super.initState();
+    // Tutorial: al primo avvio post-installazione (flag ON di default) o se
+    // riattivato dalle impostazioni, parte automaticamente. Post-frame così
+    // il controller naviga solo quando l'albero è montato.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final app = context.read<AppController>();
+      if (app.tutorialEnabled) {
+        context.read<TutorialController>().start();
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -66,6 +92,16 @@ class HomeScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 18),
+            KeyedSubtree(
+              key: tutorialHomeSearchKey,
+              child: _ModeCard(
+                icon: Icons.search,
+                title: 'Cerca un film',
+                subtitle: 'Ricerca per titolo su TMDB',
+                onTap: () => _push(context, const SearchScreen()),
+              ),
+            ),
+            const SizedBox(height: 18),
             Text(
               'Scegli la serata',
               style: theme.textTheme.headlineSmall?.copyWith(
@@ -80,11 +116,14 @@ class HomeScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 18),
-            _ModeCard(
-              icon: Icons.casino_outlined,
-              title: 'Film random',
-              subtitle: 'Filtri per genere, durata, anno e voto',
-              onTap: () => _push(context, const RandomScreen()),
+            KeyedSubtree(
+              key: tutorialHomeRandomKey,
+              child: _ModeCard(
+                icon: Icons.casino_outlined,
+                title: 'Film random',
+                subtitle: 'Filtri per genere, durata, anno e voto',
+                onTap: () => _push(context, const RandomScreen()),
+              ),
             ),
             const SizedBox(height: 12),
             _ModeCard(

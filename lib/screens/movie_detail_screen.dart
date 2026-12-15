@@ -9,6 +9,8 @@ import '../controllers/app_controller.dart';
 import '../models/movie.dart';
 import '../models/movie_detail.dart';
 import '../services/movie_service.dart';
+import '../tutorial/tutorial_targets.dart';
+import '../widgets/movie_list_actions.dart';
 import '../widgets/state_views.dart';
 
 /// Apre la schermata di dettaglio per [movie]. Helper condiviso dai punti
@@ -48,10 +50,6 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
   MovieDetail? _detail;
   bool _loading = false;
   String? _error;
-  bool _isFavorite = false;
-  bool _addingFavorite = false;
-  bool _inWatchlist = false;
-  bool _addingWatchlist = false;
 
   @override
   void initState() {
@@ -68,17 +66,9 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
     try {
       final id = widget.movie.id;
       final detail = id != null ? await app.service.getDetails(id) : null;
-      final favs = await app.db.getFavorites();
-      final watch = await app.db.getWatchlist();
       if (!mounted) return;
       setState(() {
         _detail = detail;
-        _isFavorite = favs.any(
-          (f) => (id != null && f.id == id) || f.title == widget.movie.title,
-        );
-        // Dedup della lista "da vedere" per titolo, coerente con
-        // RandomController.addToWatchlist.
-        _inWatchlist = watch.any((w) => w.title == widget.movie.title);
         _loading = false;
       });
       // I dettagli TMDB includono il runtime (discover no): persistiamo lo
@@ -94,70 +84,10 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
     }
   }
 
-  Future<void> _addFavorite() async {
-    if (_isFavorite || _addingFavorite) return;
-    final app = context.read<AppController>();
-    setState(() => _addingFavorite = true);
-    try {
-      // Preferisci la versione arricchita (generi risolti dai dettagli).
-      await app.db.addFavorite(_detail?.movie ?? widget.movie);
-      if (!mounted) return;
-      setState(() => _isFavorite = true);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Aggiunto ai preferiti')),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Errore nel salvare il preferito: $e')),
-      );
-    } finally {
-      if (mounted) setState(() => _addingFavorite = false);
-    }
-  }
-
-  /// Aggiunge il film alla lista "da vedere" (sorgente del filtro automatico
-  /// "Dalla mia lista"). Dedup per titolo come nel controller.
-  Future<void> _addWatchlist() async {
-    if (_inWatchlist || _addingWatchlist) return;
-    final app = context.read<AppController>();
-    setState(() => _addingWatchlist = true);
-    try {
-      // Preferisci la versione arricchita (generi risolti dai dettagli).
-      await app.db.addWatchlistMovie(_detail?.movie ?? widget.movie);
-      if (!mounted) return;
-      setState(() => _inWatchlist = true);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Aggiunto alla lista "da vedere"')),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Errore nel salvare il film: $e')),
-      );
-    } finally {
-      if (mounted) setState(() => _addingWatchlist = false);
-    }
-  }
-
-  /// Alterna lo stato "già visto" del film (P2-2). Lo stato vive in
-  /// [AppController.watched], quindi l'UI si aggiorna da sola via watch().
-  Future<void> _toggleWatched() async {
-    final app = context.read<AppController>();
-    final existing = app.watchedFor(widget.movie);
-    try {
-      if (existing != null && existing.id != null) {
-        await app.removeWatchedItem(existing.id!);
-      } else {
-        await app.markWatched(widget.movie);
-      }
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Errore nell\'aggiornare lo stato: $e')),
-      );
-    }
-  }
+  // Le azioni sulle liste (preferiti / da vedere / visto) passano ora dal
+  // widget condiviso MovieListActions: stesso comportamento su tutte le
+  // schermate, senza messaggi di conferma (lo stato si legge dalle icone).
+  // Lo stato dei pulsanti è guidato da AppController (no stato locale stantio).
 
   Future<void> _openUrl(String url) async {
     final uri = Uri.tryParse(url);
@@ -191,6 +121,20 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
               child: LinearProgressIndicator(),
             ),
           _Header(movie: m, heroTag: widget.heroTag),
+          // Appartenenza alle liste, subito visibile sotto l'intestazione.
+          if (app.isFavorite(m) || app.isInWatchlist(m) || isWatched) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                if (app.isFavorite(m)) const _InfoChip(label: 'Nei preferiti'),
+                if (app.isInWatchlist(m))
+                  const _InfoChip(label: 'In da vedere'),
+                if (isWatched) const _InfoChip(label: 'Già visto'),
+              ],
+            ),
+          ],
           if (_error != null) ...[
             const SizedBox(height: 12),
             _ErrorBanner(message: _error!, onRetry: _load),
@@ -216,8 +160,8 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
             ),
           ],
           const SizedBox(height: 20),
-          // Wrap invece di Row: con tutti e quattro i pulsanti presenti la
-          // riga andrebbe in overflow su schermi stretti.
+          // Wrap invece di Row: con più pulsanti presenti la riga andrebbe
+          // in overflow su schermi stretti.
           Wrap(
             spacing: 12,
             runSpacing: 12,
@@ -240,39 +184,15 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                     label: const Text('Sito'),
                   ),
                 ),
-              SizedBox(
-                width: 160,
-                child: OutlinedButton.icon(
-                  onPressed:
-                      (_isFavorite || _addingFavorite) ? null : _addFavorite,
-                  icon: Icon(
-                      _isFavorite ? Icons.favorite : Icons.favorite_border),
-                  label: Text(_isFavorite ? 'Nei preferiti' : 'Preferito'),
-                ),
-              ),
-              SizedBox(
-                width: 160,
-                child: OutlinedButton.icon(
-                  key: const Key('detail-aggiungi-da-vedere'),
-                  onPressed:
-                      (_inWatchlist || _addingWatchlist) ? null : _addWatchlist,
-                  icon: Icon(_inWatchlist
-                      ? Icons.playlist_add_check
-                      : Icons.playlist_add),
-                  label: Text(_inWatchlist ? 'Da vedere ✓' : 'Da vedere'),
-                ),
-              ),
-              SizedBox(
-                width: 160,
-                child: OutlinedButton.icon(
-                  onPressed: _toggleWatched,
-                  icon: Icon(isWatched
-                      ? Icons.check_circle
-                      : Icons.radio_button_unchecked),
-                  label: Text(isWatched ? 'Già visto' : 'Segna visto'),
-                ),
-              ),
             ],
+          ),
+          const SizedBox(height: 12),
+          // Azioni liste condivise (preferiti / da vedere / visto): lo stato
+          // dei pulsanti mostra subito in quali liste è già il film. Il
+          // KeyedSubtree è il bersaglio del passo 5 del tutorial.
+          KeyedSubtree(
+            key: tutorialMovieActionsKey,
+            child: MovieListActions(movie: detail?.movie ?? m),
           ),
           const SizedBox(height: 24),
         ],

@@ -32,7 +32,8 @@ void main() {
     expect(find.text('Codice sorgente pubblico, uso non commerciale'),
         findsOneWidget);
     // Link a repository e licenza.
-    expect(find.textContaining('github.com/FedeRio-Biscotto/film_picker'),
+    expect(
+        find.textContaining('github.com/FedeRio-Biscotto/Film_Picker_public'),
         findsWidgets);
     expect(find.textContaining('PolyForm Noncommercial 1.0.0'), findsOneWidget);
   });

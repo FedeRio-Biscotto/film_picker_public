@@ -109,3 +109,11 @@ Thumbs.db
 graphify-out/*
 !graphify-out/graphpublic.html
 .graphify-stubs/
+
+# ===========================
+# Agenti e artefatti di build
+# ===========================
+.dsh-meow/
+**/.cxx/
+*.apk
+*.aab

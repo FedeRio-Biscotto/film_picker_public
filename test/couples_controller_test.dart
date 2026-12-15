@@ -188,7 +188,8 @@ void main() {
   });
 
   group('Da vedere (al posto del vecchio "Conferma")', () {
-    test('toggleWatchlistCurrent aggiunge il film corrente alla lista', () async {
+    test('toggleWatchlistCurrent aggiunge il film corrente alla lista',
+        () async {
       final db = MemoryDatabase();
       final app = AppController(db, service: _FakeService());
       final c = CouplesController(app);
@@ -204,7 +205,8 @@ void main() {
       expect(wl.single.title, 'Il scelto');
     });
 
-    test('toggleWatchlistCurrent due volte rimuove (toggle, no duplicati)', () async {
+    test('toggleWatchlistCurrent due volte rimuove (toggle, no duplicati)',
+        () async {
       final db = MemoryDatabase();
       final c = CouplesController(AppController(db, service: _FakeService()));
       const film = Movie(id: 43, title: 'Alternato', year: 2021);

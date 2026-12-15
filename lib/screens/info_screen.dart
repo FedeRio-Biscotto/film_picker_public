@@ -20,8 +20,11 @@ class InfoScreen extends StatelessWidget {
   static const String _appVersion = '1.0.0';
 
   static const String _tmdbUrl = 'https://www.themoviedb.org';
+
+  /// Repo pubblica del progetto (la vecchia `film_picker` privata è stata
+  /// sostituita). Tenere allineato con il remote di Film_Picker_public.
   static const String _repoUrl =
-      'https://github.com/FedeRio-Biscotto/film_picker';
+      'https://github.com/FedeRio-Biscotto/Film_Picker_public';
   static const String _licenseUrl = '$_repoUrl/blob/main/LICENSE';
 
   /// Frase di attribuzione ufficiale TMDB — NON modificarla.

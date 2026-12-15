@@ -7,6 +7,9 @@ import 'controllers/friends_controller.dart';
 import 'controllers/random_controller.dart';
 import 'screens/api_key_screen.dart';
 import 'screens/home_screen.dart';
+import 'tutorial/tutorial_controller.dart';
+import 'tutorial/tutorial_overlay.dart';
+import 'tutorial/tutorial_targets.dart';
 
 /// Root dell'app: fornisce il controller condiviso e i tre controller per-modalità,
 /// poi costruisce il MaterialApp con il tema.
@@ -23,6 +26,7 @@ class FilmPickerApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => RandomController(app)),
         ChangeNotifierProvider(create: (_) => CouplesController(app)),
         ChangeNotifierProvider(create: (_) => FriendsController(app)),
+        ChangeNotifierProvider(create: (_) => TutorialController(app)),
       ],
       // Consumer: il MaterialApp si ricostruisce quando cambia il tema
       // (notifyListeners su AppController.setThemeMode / init).
@@ -33,6 +37,20 @@ class FilmPickerApp extends StatelessWidget {
           themeMode: app.themeMode,
           theme: _theme(Brightness.light),
           darkTheme: _theme(Brightness.dark),
+          // Chiave globale: il TutorialController naviga tra le schermate
+          // dei passi da qui (popUntil + push).
+          navigatorKey: tutorialNavigatorKey,
+          // Overlay del tutorial SOPRA il navigator: barriera, fumetto e
+          // "Salta tutorial" restano visibili su qualunque route.
+          // StackFit.expand: il navigator occupa tutto lo schermo anche
+          // dentro lo Stack (vincoli rigidi, non allentati).
+          builder: (context, child) => Stack(
+            fit: StackFit.expand,
+            children: [
+              child!,
+              const TutorialOverlayHost(),
+            ],
+          ),
           // Primo avvio senza chiave API TMDB: schermata guidata che spiega
           // come ottenerla e permette di incollarla (con uscita in modalità
           // demo). Con chiave o modalità demo forzata si va dritti alla home.

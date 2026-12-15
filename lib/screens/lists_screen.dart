@@ -1,21 +1,27 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../controllers/app_controller.dart';
 import '../models/history_entry.dart';
 import '../models/movie.dart';
+import '../models/watched_item.dart';
+import '../tutorial/tutorial_targets.dart';
 import '../widgets/movie_card.dart';
 import '../widgets/state_views.dart';
+import '../widgets/watched_toggle.dart';
 import 'movie_detail_screen.dart';
+import 'search_screen.dart';
 
 /// Sezione "Liste salvate": film preferiti (Modalità 1), lista "da vedere"
-/// (sorgente del filtro automatico "Dalla mia lista") e cronologia delle
-/// scelte.
+/// (sorgente del filtro automatico "Dalla mia lista"), film visti e
+/// cronologia delle scelte.
 ///
-/// P6: tre bottoni fissi in alto (Preferiti / Da vedere / Cronologia, con
-/// conteggio), una lista alla volta: l'unica zona scrollabile è la lista
-/// attiva. Default "Preferiti"; l'ultima scheda scelta resta in memoria
-/// finché l'app è aperta.
+/// P6: bottoni fissi in alto (Preferiti / Da vedere / Visti / Cronologia,
+/// con conteggio), una lista alla volta: l'unica zona scrollabile è la
+/// lista attiva. Default "Preferiti"; l'ultima scheda scelta resta in
+/// memoria finché l'app è aperta.
 ///
 /// P1/P2 (novembre 2026): barra di ricerca per titolo (case-insensitive,
 /// parziali, solo dati locali) con pulsante "x" per svuotarla, e pulsante
@@ -39,9 +45,9 @@ enum _SortMode { none, az, za, voteDesc, voteAsc }
 enum _WatchFilter { all, watched, unwatched }
 
 class _ListsScreenState extends State<ListsScreen> {
-  /// Scheda attiva (0 = Preferiti, 1 = Da vedere, 2 = Cronologia). STATIC
-  /// per ricordare l'ultima scheda anche quando la schermata viene richiusa
-  /// e riaperta durante la stessa sessione dell'app (P6).
+  /// Scheda attiva (0 = Preferiti, 1 = Da vedere, 2 = Visti, 3 = Cronologia).
+  /// STATIC per ricordare l'ultima scheda anche quando la schermata viene
+  /// richiusa e riaperta durante la stessa sessione dell'app (P6).
   static int _scheda = 0;
 
   /// Quanti film di cronologia mostrare (gli ultimi estratti, dal più
@@ -51,6 +57,14 @@ class _ListsScreenState extends State<ListsScreen> {
   List<Movie> _favorites = [];
   List<Movie> _watchlist = [];
   List<HistoryEntry> _history = [];
+  List<WatchedItem> _watched = [];
+
+  /// Snapshot dei film visti (tmdb_id → Movie) per mostrare la card completa
+  /// nella scheda "Visti". I dati arrivano dalla cache locale del servizio
+  /// (tabella movies): nessuna chiamata di rete. I tmdb_id già tentati senza
+  /// snapshot restano in mappa con un Movie minimale, per non ritentare.
+  final Map<int, Movie> _snapPerId = {};
+  final Set<int> _snapInFlight = {};
   bool _loading = true;
   String? _error;
 
@@ -61,29 +75,54 @@ class _ListsScreenState extends State<ListsScreen> {
   Set<int> _genreFilter = {};
   _WatchFilter _watch = _WatchFilter.all;
 
+  /// Riferimento ad AppController per il listener dei cambi lista (initState).
+  late final AppController _app;
+
   @override
   void initState() {
     super.initState();
+    _app = context.read<AppController>();
     _load();
+    // Ogni cambio di preferiti / da vedere / visti — anche fatto da altre
+    // schermate (ricerca, scheda film) — ricarica i dati: tutte le schede
+    // restano allineate senza dover rientrare nella schermata.
+    _app.addListener(_onListeChanged);
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  @override
+  void dispose() {
+    _app.removeListener(_onListeChanged);
+    super.dispose();
+  }
+
+  /// Refresh senza flash di caricamento: la lista resta visibile mentre si
+  /// aggiornano i dati (usato dal listener dei cambi di AppController).
+  void _onListeChanged() => _load(silenzioso: true);
+
+  Future<void> _load({bool silenzioso = false}) async {
+    if (!silenzioso) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final app = context.read<AppController>();
       final favs = await app.db.getFavorites();
       final watch = await app.db.getWatchlist();
       final hist = await app.db.getHistory(limit: _historyLimit);
+      final watched = await app.db.getWatched();
       if (!mounted) return;
       setState(() {
         _favorites = favs;
         _watchlist = watch;
         _history = hist;
+        _watched = watched;
         _loading = false;
       });
+      // Snapshot per la scheda "Visti": solo lettura della cache locale,
+      // best effort (al massimo si mostra la card minimale col titolo).
+      unawaited(_ensureSnapshots());
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -105,17 +144,61 @@ class _ListsScreenState extends State<ListsScreen> {
     await _load();
   }
 
-  /// Toggle "Segna come visto" / "Rimuovi dai visti" dalla lista "da vedere":
-  /// il film resta in lista con l'indicazione visiva della card.
+  /// Toggle "già visto" condiviso: segnare come visto rimuove automaticamente
+  /// il film da "Da vedere" (vedi [AppController.markWatched]); dalla scheda
+  /// "Visti" lo rimuove dai visti. Nessun messaggio di conferma: lo stato
+  /// delle icone è il feedback.
   Future<void> _toggleWatched(Movie film) async {
     final app = context.read<AppController>();
-    final item = app.watchedFor(film);
-    if (item != null && item.id != null) {
-      await app.removeWatchedItem(item.id!);
-    } else {
-      await app.markWatched(film);
-    }
+    await toggleWatched(app, film);
     await _load();
+  }
+
+  /// Film visti come [Movie] per la scheda "Visti": i dati completi escono
+  /// dalla cache locale (tabella movies); per i film senza snapshot si mostra
+  /// una card minimale (titolo + chip "visto"). Nessun accesso di rete: la
+  /// ricerca TMDB è nella schermata dedicata.
+  List<Movie> get _watchedMovies {
+    final out = <Movie>[];
+    for (final w in _watched) {
+      final id = w.tmdbId;
+      if (id != null && _snapPerId.containsKey(id)) {
+        out.add(_snapPerId[id]!);
+      } else {
+        out.add(Movie(id: id, title: w.title, year: 0));
+      }
+    }
+    return out;
+  }
+
+  /// Prende gli snapshot dei film visti dalla cache locale del DB. Guard
+  /// in-flight per tmdb_id; i tentativi falliti (o assenti) restano marcati
+  /// con un Movie minimale per non ritentare a ogni reload.
+  Future<void> _ensureSnapshots() async {
+    final app = context.read<AppController>();
+    for (final w in _watched) {
+      final id = w.tmdbId;
+      if (id == null ||
+          _snapPerId.containsKey(id) ||
+          _snapInFlight.contains(id)) {
+        continue;
+      }
+      _snapInFlight.add(id);
+      try {
+        final snap = await app.db.getMovieSnapshot(id);
+        if (!mounted) return;
+        setState(() {
+          _snapPerId[id] = snap ?? Movie(id: id, title: w.title, year: 0);
+        });
+      } catch (_) {
+        if (!mounted) return;
+        setState(() {
+          _snapPerId[id] = Movie(id: id, title: w.title, year: 0);
+        });
+      } finally {
+        _snapInFlight.remove(id);
+      }
+    }
   }
 
   Future<void> _confirmClear(
@@ -146,11 +229,12 @@ class _ListsScreenState extends State<ListsScreen> {
   // --- Filtri / ordinamento (P1/P2) ---
 
   /// Lista-base della scheda attiva (i generi dei chip dipendono da questa).
-  List<Movie> get _listaBaseAttiva => _scheda == 0
-      ? _favorites
-      : _scheda == 1
-          ? _watchlist
-          : const [];
+  /// Visti e Cronologia non hanno una lista-base per i chip-genere.
+  List<Movie> get _listaBaseAttiva {
+    if (_scheda == 0) return _favorites;
+    if (_scheda == 1) return _watchlist;
+    return const [];
+  }
 
   /// Mappa id→nome dei generi presenti in una lista (per i chip del pannello
   /// filtri: solo generi effettivamente usati, non l'elenco TMDB completo).
@@ -246,7 +330,9 @@ class _ListsScreenState extends State<ListsScreen> {
     // I chip-genere mostrano solo i generi presenti nella lista attiva; la
     // cronologia non ne ha. L'ordinamento per voto non riguarda la
     // cronologia (nessun voto nei dati).
-    final generi = _scheda == 2
+    // Visti e Cronologia: niente chip-genere (la scheda "Visti" è costruita
+    // dagli snapshot, senza generi garantiti; la cronologia non ne ha).
+    final generi = _scheda >= 2
         ? <int, String>{}
         : _generiLista(_scheda == 0 ? _favorites : _watchlist);
     await showModalBottomSheet<void>(
@@ -254,7 +340,7 @@ class _ListsScreenState extends State<ListsScreen> {
       isScrollControlled: true,
       builder: (ctx) => _PannelloFiltri(
         generiDisponibili: generi,
-        mostraVoti: _scheda != 2,
+        mostraVoti: _scheda < 2,
         sortIniziale: _sort,
         generiIniziali: Set<int>.of(_genreFilter),
         watchIniziale: _watch,
@@ -276,7 +362,21 @@ class _ListsScreenState extends State<ListsScreen> {
     final app = context.watch<AppController>();
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Liste salvate')),
+      appBar: AppBar(
+        title: const Text('Liste salvate'),
+        actions: [
+          // Ricerca TMDB dedicata: la barra sotto cerca nei dati salvati,
+          // qui si cerca su TMDB.
+          IconButton(
+            key: const Key('liste-cerca-tmdb'),
+            tooltip: 'Cerca su TMDB',
+            icon: const Icon(Icons.search),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const SearchScreen()),
+            ),
+          ),
+        ],
+      ),
       body: SafeArea(
         child: _loading
             ? const LoadingState(message: 'Caricamento liste…')
@@ -291,37 +391,44 @@ class _ListsScreenState extends State<ListsScreen> {
                       // scroll solo nella lista attiva (P6).
                       Padding(
                         padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                        child: SegmentedButton<int>(
-                          key: const Key('liste-schede'),
-                          segments: [
-                            ButtonSegment<int>(
-                              value: 0,
-                              label: Text('Preferiti (${_favorites.length})'),
-                            ),
-                            ButtonSegment<int>(
-                              value: 1,
-                              label: Text('Da vedere (${_watchlist.length})'),
-                            ),
-                            ButtonSegment<int>(
-                              value: 2,
-                              label: Text('Cronologia (${_history.length})'),
-                            ),
-                          ],
-                          selected: {_scheda},
-                          onSelectionChanged: (set) {
-                            setState(() {
-                              _scheda = set.first;
-                              // I generi selezionati che non esistono nella
-                              // nuova lista vengono rimossi: altrimenti il
-                              // filtro nasconderebbe tutto senza una causa
-                              // visibile (i chip non vengono mostrati).
-                              final disponibili =
-                                  _generiLista(_listaBaseAttiva).keys.toSet();
-                              _genreFilter = _genreFilter
-                                  .where(disponibili.contains)
-                                  .toSet();
-                            });
-                          },
+                        child: KeyedSubtree(
+                          key: tutorialListsTabsKey,
+                          child: SegmentedButton<int>(
+                            key: const Key('liste-schede'),
+                            segments: [
+                              ButtonSegment<int>(
+                                value: 0,
+                                label: Text('Preferiti (${_favorites.length})'),
+                              ),
+                              ButtonSegment<int>(
+                                value: 1,
+                                label: Text('Da vedere (${_watchlist.length})'),
+                              ),
+                              ButtonSegment<int>(
+                                value: 2,
+                                label: Text('Visti (${_watched.length})'),
+                              ),
+                              ButtonSegment<int>(
+                                value: 3,
+                                label: Text('Cronologia (${_history.length})'),
+                              ),
+                            ],
+                            selected: {_scheda},
+                            onSelectionChanged: (set) {
+                              setState(() {
+                                _scheda = set.first;
+                                // I generi selezionati che non esistono nella
+                                // nuova lista vengono rimossi: altrimenti il
+                                // filtro nasconderebbe tutto senza una causa
+                                // visibile (i chip non vengono mostrati).
+                                final disponibili =
+                                    _generiLista(_listaBaseAttiva).keys.toSet();
+                                _genreFilter = _genreFilter
+                                    .where(disponibili.contains)
+                                    .toSet();
+                              });
+                            },
+                          ),
                         ),
                       ),
                       // Barra di ricerca + pulsante filtri/ordinamento (P1/P2):
@@ -334,9 +441,11 @@ class _ListsScreenState extends State<ListsScreen> {
                               child: TextField(
                                 key: const Key('liste-ricerca'),
                                 decoration: InputDecoration(
-                                  hintText: _scheda == 2
+                                  hintText: _scheda == 3
                                       ? 'Cerca nella cronologia…'
-                                      : 'Cerca per titolo…',
+                                      : _scheda == 2
+                                          ? 'Cerca nei film visti…'
+                                          : 'Cerca per titolo…',
                                   prefixIcon: const Icon(Icons.search),
                                   suffixIcon: _query.isNotEmpty
                                       ? IconButton(
@@ -384,7 +493,8 @@ class _ListsScreenState extends State<ListsScreen> {
                           children: [
                             if (_scheda == 0) ..._preferiti(app, theme),
                             if (_scheda == 1) ..._daVedere(app, theme),
-                            if (_scheda == 2) ..._cronologia(app, theme),
+                            if (_scheda == 2) ..._visti(app, theme),
+                            if (_scheda == 3) ..._cronologia(app, theme),
                           ],
                         ),
                       ),
@@ -473,8 +583,10 @@ class _ListsScreenState extends State<ListsScreen> {
       else if (films.isEmpty)
         _nessunRisultato
       else
-        // Indicatore visivo "già visto" via MovieCard.watched; il film resta
-        // in lista anche quando è visto.
+        // Segnare come visto toglie il film da questa lista (DB + cache):
+        // qui le card mostrate non sono viste. Il flag `watched` su MovieCard
+        // resta un indicatore difensivo per il caso limite in cui un film già
+        // visto venga riaggiunto alla lista.
         ...films.asMap().entries.map(
               (e) => Padding(
                 padding: const EdgeInsets.only(bottom: 10),
@@ -505,7 +617,14 @@ class _ListsScreenState extends State<ListsScreen> {
                       alignment: Alignment.centerLeft,
                       child: TextButton.icon(
                         key: Key('watchlist-toggle-${e.key}'),
-                        onPressed: () => _toggleWatched(e.value),
+                        onPressed: app.isWatched(e.value)
+                            // Difensivo: il marking "visto" toglie il film
+                            // dalla lista; se comunque ci fosse, il pulsante
+                            // lo rimuove da "Da vedere".
+                            ? (e.value.rowId == null
+                                ? null
+                                : () => _removeWatchlist(e.value.rowId!))
+                            : () => _toggleWatched(e.value),
                         icon: Icon(
                           app.isWatched(e.value)
                               ? Icons.check_circle
@@ -514,13 +633,57 @@ class _ListsScreenState extends State<ListsScreen> {
                         ),
                         label: Text(
                           app.isWatched(e.value)
-                              ? 'Già visto — rimuovi dai visti'
+                              ? 'Già visto — rimuovi dalla lista'
                               : 'Segna come visto',
                           style: theme.textTheme.bodySmall,
                         ),
                       ),
                     ),
                   ],
+                ),
+              ),
+            ),
+    ];
+  }
+
+  List<Widget> _visti(AppController app, ThemeData theme) {
+    final films = _filtrati(app, _watchedMovies);
+    return [
+      SectionHeader(title: 'Film visti'),
+      if (_watched.isEmpty)
+        const EmptyState(
+          icon: Icons.check_circle_outline,
+          title: 'Nessun film visto',
+          subtitle: 'Segna un film come visto dalla scheda, dai risultati '
+              'della ricerca o dalle liste: finisce qui e resta salvato.',
+        )
+      else if (films.isEmpty)
+        _nessunRisultato
+      else
+        ...films.asMap().entries.map(
+              (e) => Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: MovieCard(
+                  movie: e.value,
+                  compact: true,
+                  watched: true,
+                  favorite: app.isFavorite(e.value),
+                  inWatchlist: app.isInWatchlist(e.value),
+                  heroTag: 'visti-${e.value.id ?? e.value.title}-${e.key}',
+                  onTap: () => openMovieDetail(
+                    context,
+                    e.value,
+                    heroTag: 'visti-${e.value.id ?? e.value.title}-${e.key}',
+                  ),
+                  // Rimozione via helper condiviso (nessun messaggio: lo stato
+                  // delle icone è il feedback).
+                  trailing: IconButton(
+                    key: Key('visti-rimuovi-${e.key}'),
+                    tooltip: 'Rimuovi dai visti',
+                    icon: const Icon(Icons.close),
+                    color: theme.colorScheme.error,
+                    onPressed: () => _toggleWatched(e.value),
+                  ),
                 ),
               ),
             ),
@@ -553,7 +716,12 @@ class _ListsScreenState extends State<ListsScreen> {
       else if (entries.isEmpty)
         _nessunRisultato
       else
-        ...entries.map((h) => _HistoryTile(entry: h)),
+        ...entries.asMap().entries.map(
+              (e) => _HistoryTile(
+                key: Key('history-tile-${e.key}'),
+                entry: e.value,
+              ),
+            ),
     ];
   }
 }
@@ -742,10 +910,12 @@ class _PannelloFiltriState extends State<_PannelloFiltri> {
   }
 }
 
+/// Riga della cronologia: toccandola si apre la scheda del film, come nelle
+/// altre liste (il film è ricostruito dai dati salvati nella entry).
 class _HistoryTile extends StatelessWidget {
   final HistoryEntry entry;
 
-  const _HistoryTile({required this.entry});
+  const _HistoryTile({super.key, required this.entry});
 
   @override
   Widget build(BuildContext context) {
@@ -753,50 +923,57 @@ class _HistoryTile extends StatelessWidget {
     final when = DateTime.fromMillisecondsSinceEpoch(entry.pickedAt);
     final date =
         '${when.day.toString().padLeft(2, '0')}/${when.month.toString().padLeft(2, '0')}/${when.year}';
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(10),
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: () => openMovieDetail(
+        context,
+        Movie(id: entry.tmdbId, title: entry.movieTitle, year: 0),
       ),
-      child: Row(
-        children: [
-          Icon(
-            entry.mode == 'couples'
-                ? Icons.favorite_border
-                : entry.mode == 'friends'
-                    ? Icons.groups_outlined
-                    : Icons.casino_outlined,
-            size: 18,
-            color: theme.colorScheme.primary,
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  entry.movieTitle,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  '${entry.modeLabel} · $date',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: theme.colorScheme.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              entry.mode == 'couples'
+                  ? Icons.favorite_border
+                  : entry.mode == 'friends'
+                      ? Icons.groups_outlined
+                      : Icons.casino_outlined,
+              size: 18,
+              color: theme.colorScheme.primary,
             ),
-          ),
-          if (entry.detail != null && entry.detail!.isNotEmpty)
-            Icon(Icons.chevron_right,
-                size: 18, color: theme.colorScheme.outline),
-        ],
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    entry.movieTitle,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${entry.modeLabel} · $date',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (entry.detail != null && entry.detail!.isNotEmpty)
+              Icon(Icons.chevron_right,
+                  size: 18, color: theme.colorScheme.outline),
+          ],
+        ),
       ),
     );
   }

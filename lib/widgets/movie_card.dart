@@ -14,6 +14,13 @@ class MovieCard extends StatelessWidget {
   /// True se il film è segnato "già visto": mostra un badge dedicato.
   final bool watched;
 
+  /// True se il film è nei preferiti / in "da vedere": mostra i badge
+  /// dedicati, così si vede subito in quali liste è il film (es. risultati
+  /// della ricerca TMDB). Default false = nessun badge (chiamate esistenti
+  /// invariate).
+  final bool favorite;
+  final bool inWatchlist;
+
   /// Tag [Hero] per la transizione poster → dettaglio (P3-2). Null (default)
   /// = nessun Hero, comportamento invariato. Il tag DEVE essere univoco
   /// dentro ogni lista/rotta: lo stesso tag due volte fa crashare Hero.
@@ -26,6 +33,8 @@ class MovieCard extends StatelessWidget {
     this.trailing,
     this.compact = false,
     this.watched = false,
+    this.favorite = false,
+    this.inWatchlist = false,
     this.heroTag,
   });
 
@@ -92,6 +101,18 @@ class MovieCard extends StatelessWidget {
                             context,
                             'visto',
                             icon: Icons.check_circle_outline,
+                          ),
+                        if (favorite)
+                          _chip(
+                            context,
+                            'preferiti',
+                            icon: Icons.favorite,
+                          ),
+                        if (inWatchlist)
+                          _chip(
+                            context,
+                            'da vedere',
+                            icon: Icons.playlist_add_check,
                           ),
                       ],
                     ),

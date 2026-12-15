@@ -6,9 +6,11 @@ import '../controllers/random_controller.dart';
 import '../models/genre.dart';
 import '../models/movie.dart';
 import '../models/saved_filter.dart';
+import '../tutorial/tutorial_targets.dart';
 import '../utils/duration_format.dart';
 import '../widgets/movie_card.dart';
 import '../widgets/state_views.dart';
+import '../widgets/watched_toggle.dart';
 import 'movie_detail_screen.dart';
 
 // Limiti di sanità per i campi filtro: non bloccano il servizio, servono a
@@ -325,293 +327,326 @@ class _RandomScreenState extends State<RandomScreen> {
           children: [
             // (La riga "Preferiti" in cima è stata rimossa: i preferiti
             // vivono nella loro sezione, "Liste salvate".)
-            SectionHeader(title: 'Genere della serata'),
-            _GenreDropdown(
-              genres: c.genres,
-              selectedId: c.genreId,
-              onChanged: (id) => c.setGenre(id),
-            ),
-            // Pannello filtri collassabile: da chiuso mostra solo il riepilogo
-            // dei filtri attivi, da aperto espone i controlli con validazione.
-            const SizedBox(height: 8),
-            Card(
+            // Tutorial passo 3: l'area controlli intera (genere + pannello
+            // filtri + "Scegli un film") è il target; una singola GlobalKey
+            // attorno al blocco garantisce che il ritaglio sia agganciato ai
+            // widget reali.
+            KeyedSubtree(
+              key: tutorialRandomControlsKey,
               child: Column(
+                mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  InkWell(
-                    onTap: () => setState(() => _filtriAperti = !_filtriAperti),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 14),
-                      child: Row(
-                        children: [
-                          // Badge col numero di filtri attivi (durata/anno/
-                          // voto): viola del tema (ColorScheme, niente hardcoded),
-                          // visibile solo con almeno 1 filtro — Badge.count
-                          // nasconde il contatore a 0.
-                          Badge.count(
-                            count: c.activeFiltersCount,
-                            backgroundColor: theme.colorScheme.primary,
-                            textStyle: TextStyle(
-                              color: theme.colorScheme.onPrimary,
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                            ),
-                            child: Icon(
-                              Icons.tune,
-                              color: theme.colorScheme.primary,
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Text(
-                            'Filtri',
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          if (!_filtriAperti && riepilogo != null)
-                            Expanded(
-                              child: Text(
-                                riepilogo,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                textAlign: TextAlign.right,
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: theme.colorScheme.primary,
-                                  fontWeight: FontWeight.w600,
+                  SectionHeader(title: 'Genere della serata'),
+                  _GenreDropdown(
+                    genres: c.genres,
+                    selectedId: c.genreId,
+                    onChanged: (id) => c.setGenre(id),
+                  ),
+                  // Pannello filtri collassabile: da chiuso mostra solo il riepilogo
+                  // dei filtri attivi, da aperto espone i controlli con validazione.
+                  const SizedBox(height: 8),
+                  Card(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        InkWell(
+                          onTap: () =>
+                              setState(() => _filtriAperti = !_filtriAperti),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 16, vertical: 14),
+                            child: Row(
+                              children: [
+                                // Badge col numero di filtri attivi (durata/anno/
+                                // voto): viola del tema (ColorScheme, niente hardcoded),
+                                // visibile solo con almeno 1 filtro — Badge.count
+                                // nasconde il contatore a 0.
+                                Badge.count(
+                                  count: c.activeFiltersCount,
+                                  backgroundColor: theme.colorScheme.primary,
+                                  textStyle: TextStyle(
+                                    color: theme.colorScheme.onPrimary,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                  child: Icon(
+                                    Icons.tune,
+                                    color: theme.colorScheme.primary,
+                                  ),
                                 ),
-                              ),
-                            )
-                          else
-                            const Spacer(),
-                          AnimatedRotation(
-                            turns: _filtriAperti ? 0.5 : 0,
-                            duration: const Duration(milliseconds: 200),
-                            child: const Icon(Icons.expand_more),
+                                const SizedBox(width: 10),
+                                Text(
+                                  'Filtri',
+                                  style: theme.textTheme.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                if (!_filtriAperti && riepilogo != null)
+                                  Expanded(
+                                    child: Text(
+                                      riepilogo,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      textAlign: TextAlign.right,
+                                      style:
+                                          theme.textTheme.bodySmall?.copyWith(
+                                        color: theme.colorScheme.primary,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  )
+                                else
+                                  const Spacer(),
+                                AnimatedRotation(
+                                  turns: _filtriAperti ? 0.5 : 0,
+                                  duration: const Duration(milliseconds: 200),
+                                  child: const Icon(Icons.expand_more),
+                                ),
+                              ],
+                            ),
                           ),
-                        ],
+                        ),
+                        if (_filtriAperti)
+                          Padding(
+                            key: const Key('filtri-contenuto'),
+                            padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                _labelPannello(theme, 'Durata (minuti)'),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: TextField(
+                                        key: const Key('durata-min'),
+                                        controller: _minDurationCtrl,
+                                        keyboardType: TextInputType.number,
+                                        decoration: const InputDecoration(
+                                          labelText: 'Min',
+                                          prefixIcon:
+                                              Icon(Icons.hourglass_empty),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: TextField(
+                                        key: const Key('durata-max'),
+                                        controller: _maxDurationCtrl,
+                                        keyboardType: TextInputType.number,
+                                        decoration: const InputDecoration(
+                                          labelText: 'Max',
+                                          prefixIcon:
+                                              Icon(Icons.hourglass_full),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 14),
+                                _labelPannello(theme, 'Anno (da / a)'),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: TextField(
+                                        key: const Key('anno-min'),
+                                        controller: _minYearCtrl,
+                                        keyboardType: TextInputType.number,
+                                        decoration: const InputDecoration(
+                                          labelText: 'Min',
+                                          prefixIcon:
+                                              Icon(Icons.calendar_today),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: TextField(
+                                        key: const Key('anno-max'),
+                                        controller: _maxYearCtrl,
+                                        keyboardType: TextInputType.number,
+                                        decoration: const InputDecoration(
+                                          labelText: 'Max',
+                                          prefixIcon:
+                                              Icon(Icons.calendar_today),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 14),
+                                _labelPannello(theme, 'Voto minimo (0–10)'),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Slider(
+                                        value: c.minRating,
+                                        min: 0,
+                                        max: 10,
+                                        divisions: 20, // step 0.5
+                                        label: c.minRating == 0
+                                            ? 'Qualunque'
+                                            : c.minRating.toStringAsFixed(1),
+                                        onChanged: (v) =>
+                                            setState(() => c.minRating = v),
+                                      ),
+                                    ),
+                                    SizedBox(
+                                      width: 88, // spazio anche per "Qualunque"
+                                      child: Text(
+                                        c.minRating == 0
+                                            ? 'Qualunque'
+                                            : c.minRating.toStringAsFixed(1),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        textAlign: TextAlign.right,
+                                        style: theme.textTheme.titleMedium
+                                            ?.copyWith(
+                                          fontWeight: FontWeight.w700,
+                                          color: theme.colorScheme.primary,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                if (_filterError != null) ...[
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    _filterError!,
+                                    key: const Key('filtri-error'),
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: theme.colorScheme.error,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                                // "Quanti film mostrare" (1..10, default 1): fa
+                                // parte dei filtri salvati (results_count).
+                                const SizedBox(height: 14),
+                                _labelPannello(theme, 'Quanti film mostrare'),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Slider(
+                                        key: const Key('filtri-count'),
+                                        value: c.displayCount.toDouble(),
+                                        min: 1,
+                                        max: 10,
+                                        divisions: 9,
+                                        label: '${c.displayCount}',
+                                        onChanged: (v) => setState(
+                                            () => c.setDisplayCount(v.round())),
+                                      ),
+                                    ),
+                                    SizedBox(
+                                      width: 32,
+                                      child: Text(
+                                        '${c.displayCount}',
+                                        textAlign: TextAlign.right,
+                                        style: theme.textTheme.titleMedium
+                                            ?.copyWith(
+                                          fontWeight: FontWeight.w700,
+                                          color: theme.colorScheme.primary,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                // Checkbox "Includi anche i film già visti"
+                                // (default OFF): da OFF la ricerca esclude i film
+                                // già visti. Fa parte dei filtri salvati.
+                                CheckboxListTile(
+                                  key: const Key('filtri-include-visti'),
+                                  value: c.includeWatched,
+                                  onChanged: (v) =>
+                                      c.setIncludeWatched(v ?? false),
+                                  controlAffinity:
+                                      ListTileControlAffinity.leading,
+                                  contentPadding: EdgeInsets.zero,
+                                  dense: true,
+                                  title: const Text(
+                                      'Includi anche i film già visti'),
+                                ),
+                                const SizedBox(height: 12),
+                                // Checkbox "sorgente": estrai a caso dai film
+                                // salvati nel database invece di interrogare
+                                // TMDB. Fa parte dei filtri salvati.
+                                _labelPannello(theme, 'Estrai dalle tue liste'),
+                                CheckboxListTile(
+                                  key: const Key('filtri-pick-favorites'),
+                                  value: c.pickFromFavorites,
+                                  onChanged: (v) =>
+                                      c.setPickFromFavorites(v ?? false),
+                                  controlAffinity:
+                                      ListTileControlAffinity.leading,
+                                  contentPadding: EdgeInsets.zero,
+                                  dense: true,
+                                  title: const Text('Scegli dai preferiti'),
+                                ),
+                                CheckboxListTile(
+                                  key: const Key('filtri-pick-watchlist'),
+                                  value: c.pickFromWatchlist,
+                                  onChanged: (v) =>
+                                      c.setPickFromWatchlist(v ?? false),
+                                  controlAffinity:
+                                      ListTileControlAffinity.leading,
+                                  contentPadding: EdgeInsets.zero,
+                                  dense: true,
+                                  title:
+                                      const Text('Scegli dai guarda più tardi'),
+                                ),
+                                // Wrap invece di Row: i bottoni non vanno in
+                                // overflow su schermi stretti.
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  children: [
+                                    FilledButton.icon(
+                                      key: const Key('filtri-applica'),
+                                      onPressed: c.loading
+                                          ? null
+                                          : () => _applicaFiltri(c),
+                                      icon: const Icon(Icons.check),
+                                      label: const Text('Applica'),
+                                    ),
+                                    OutlinedButton.icon(
+                                      key: const Key('filtri-salva'),
+                                      onPressed: () => _salvaFiltro(c),
+                                      icon: const Icon(
+                                          Icons.bookmark_add_outlined),
+                                      label: const Text('Salva questo filtro'),
+                                    ),
+                                    OutlinedButton.icon(
+                                      key: const Key('filtri-azzera'),
+                                      onPressed: () => _azzeraFiltri(c),
+                                      icon: const Icon(
+                                          Icons.filter_alt_off_outlined),
+                                      label: const Text('Azzera filtri'),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  KeyedSubtree(
+                    key: tutorialRandomScegliKey,
+                    child: FilledButton.icon(
+                      onPressed: c.loading ? null : () => _scegli(c),
+                      icon: const Icon(Icons.casino_outlined),
+                      label: const Text('Scegli un film'),
+                      style: FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        textStyle: theme.textTheme.titleMedium,
                       ),
                     ),
                   ),
-                  if (_filtriAperti)
-                    Padding(
-                      key: const Key('filtri-contenuto'),
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _labelPannello(theme, 'Durata (minuti)'),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: TextField(
-                                  key: const Key('durata-min'),
-                                  controller: _minDurationCtrl,
-                                  keyboardType: TextInputType.number,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Min',
-                                    prefixIcon: Icon(Icons.hourglass_empty),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: TextField(
-                                  key: const Key('durata-max'),
-                                  controller: _maxDurationCtrl,
-                                  keyboardType: TextInputType.number,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Max',
-                                    prefixIcon: Icon(Icons.hourglass_full),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 14),
-                          _labelPannello(theme, 'Anno (da / a)'),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: TextField(
-                                  key: const Key('anno-min'),
-                                  controller: _minYearCtrl,
-                                  keyboardType: TextInputType.number,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Min',
-                                    prefixIcon: Icon(Icons.calendar_today),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: TextField(
-                                  key: const Key('anno-max'),
-                                  controller: _maxYearCtrl,
-                                  keyboardType: TextInputType.number,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Max',
-                                    prefixIcon: Icon(Icons.calendar_today),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 14),
-                          _labelPannello(theme, 'Voto minimo (0–10)'),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Slider(
-                                  value: c.minRating,
-                                  min: 0,
-                                  max: 10,
-                                  divisions: 20, // step 0.5
-                                  label: c.minRating == 0
-                                      ? 'Qualunque'
-                                      : c.minRating.toStringAsFixed(1),
-                                  onChanged: (v) =>
-                                      setState(() => c.minRating = v),
-                                ),
-                              ),
-                              SizedBox(
-                                width: 88, // spazio anche per "Qualunque"
-                                child: Text(
-                                  c.minRating == 0
-                                      ? 'Qualunque'
-                                      : c.minRating.toStringAsFixed(1),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  textAlign: TextAlign.right,
-                                  style: theme.textTheme.titleMedium?.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                    color: theme.colorScheme.primary,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          if (_filterError != null) ...[
-                            const SizedBox(height: 6),
-                            Text(
-                              _filterError!,
-                              key: const Key('filtri-error'),
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: theme.colorScheme.error,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                          // "Quanti film mostrare" (1..10, default 1): fa
-                          // parte dei filtri salvati (results_count).
-                          const SizedBox(height: 14),
-                          _labelPannello(theme, 'Quanti film mostrare'),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Slider(
-                                  key: const Key('filtri-count'),
-                                  value: c.displayCount.toDouble(),
-                                  min: 1,
-                                  max: 10,
-                                  divisions: 9,
-                                  label: '${c.displayCount}',
-                                  onChanged: (v) => setState(
-                                      () => c.setDisplayCount(v.round())),
-                                ),
-                              ),
-                              SizedBox(
-                                width: 32,
-                                child: Text(
-                                  '${c.displayCount}',
-                                  textAlign: TextAlign.right,
-                                  style: theme.textTheme.titleMedium?.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                    color: theme.colorScheme.primary,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          // Checkbox "Includi anche i film già visti"
-                          // (default OFF): da OFF la ricerca esclude i film
-                          // già visti. Fa parte dei filtri salvati.
-                          CheckboxListTile(
-                            key: const Key('filtri-include-visti'),
-                            value: c.includeWatched,
-                            onChanged: (v) => c.setIncludeWatched(v ?? false),
-                            controlAffinity: ListTileControlAffinity.leading,
-                            contentPadding: EdgeInsets.zero,
-                            dense: true,
-                            title: const Text('Includi anche i film già visti'),
-                          ),
-                          const SizedBox(height: 12),
-                          // Checkbox "sorgente": estrai a caso dai film
-                          // salvati nel database invece di interrogare
-                          // TMDB. Fa parte dei filtri salvati.
-                          _labelPannello(theme, 'Estrai dalle tue liste'),
-                          CheckboxListTile(
-                            key: const Key('filtri-pick-favorites'),
-                            value: c.pickFromFavorites,
-                            onChanged: (v) =>
-                                c.setPickFromFavorites(v ?? false),
-                            controlAffinity: ListTileControlAffinity.leading,
-                            contentPadding: EdgeInsets.zero,
-                            dense: true,
-                            title: const Text('Scegli dai preferiti'),
-                          ),
-                          CheckboxListTile(
-                            key: const Key('filtri-pick-watchlist'),
-                            value: c.pickFromWatchlist,
-                            onChanged: (v) =>
-                                c.setPickFromWatchlist(v ?? false),
-                            controlAffinity: ListTileControlAffinity.leading,
-                            contentPadding: EdgeInsets.zero,
-                            dense: true,
-                            title: const Text('Scegli dai guarda più tardi'),
-                          ),
-                          // Wrap invece di Row: i bottoni non vanno in
-                          // overflow su schermi stretti.
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              FilledButton.icon(
-                                key: const Key('filtri-applica'),
-                                onPressed:
-                                    c.loading ? null : () => _applicaFiltri(c),
-                                icon: const Icon(Icons.check),
-                                label: const Text('Applica'),
-                              ),
-                              OutlinedButton.icon(
-                                key: const Key('filtri-salva'),
-                                onPressed: () => _salvaFiltro(c),
-                                icon: const Icon(Icons.bookmark_add_outlined),
-                                label: const Text('Salva questo filtro'),
-                              ),
-                              OutlinedButton.icon(
-                                key: const Key('filtri-azzera'),
-                                onPressed: () => _azzeraFiltri(c),
-                                icon: const Icon(Icons.filter_alt_off_outlined),
-                                label: const Text('Azzera filtri'),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
                 ],
-              ),
-            ),
-            const SizedBox(height: 8),
-            FilledButton.icon(
-              onPressed: c.loading ? null : () => _scegli(c),
-              icon: const Icon(Icons.casino_outlined),
-              label: const Text('Scegli un film'),
-              style: FilledButton.styleFrom(
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                textStyle: theme.textTheme.titleMedium,
               ),
             ),
             const SizedBox(height: 16),
@@ -694,6 +729,9 @@ class _GenreDropdown extends StatelessWidget {
     return DropdownButtonFormField<int>(
       key: ValueKey(selectedId),
       initialValue: selectedId,
+      // isExpanded: senza questo il testo dell'item non va in Expanded
+      // e con nomi di genere lunghi il Row interno va in overflow.
+      isExpanded: true,
       decoration: const InputDecoration(
         prefixIcon: Icon(Icons.category_outlined),
         border: OutlineInputBorder(),
@@ -985,8 +1023,9 @@ class _ResultCard extends StatelessWidget {
 }
 
 /// Toggle "Segna come visto" / "Già visto" per un film, coerente con lo
-/// stato in [AppController] (stesso pattern della scheda film). [keySuffix]
-/// rende univoca la key quando più film sono in vetrina.
+/// stato in [AppController]. Passa dall'helper condiviso (nessun messaggio:
+/// lo stato si legge dalle icone). [keySuffix] rende univoca la key quando
+/// più film sono in vetrina.
 class _WatchedToggle extends StatelessWidget {
   final Movie film;
   final String keySuffix;
@@ -996,17 +1035,10 @@ class _WatchedToggle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppController>();
-    final item = app.watchedFor(film);
-    final visto = item != null;
+    final visto = app.watchedFor(film) != null;
     return OutlinedButton.icon(
       key: Key('risultato-toggle-visto$keySuffix'),
-      onPressed: () async {
-        if (item != null && item.id != null) {
-          await app.removeWatchedItem(item.id!);
-        } else {
-          await app.markWatched(film);
-        }
-      },
+      onPressed: () => toggleWatched(app, film),
       icon: Icon(visto ? Icons.check_circle : Icons.check_circle_outline),
       label: Text(visto ? 'Già visto' : 'Segna visto'),
       style: visto

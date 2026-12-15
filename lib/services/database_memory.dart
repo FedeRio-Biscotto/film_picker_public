@@ -239,6 +239,11 @@ class MemoryDatabase implements AppDatabase {
 
   @override
   Future<void> addWatched(WatchedItem item) async {
+    // Dedup: stessa semantica dell'implementazione SQLite (tmdb_id o titolo).
+    final dup = _watched.any((r) => item.tmdbId != null
+        ? r['tmdb_id'] == item.tmdbId || r['title'] == item.title
+        : r['title'] == item.title);
+    if (dup) return;
     final map = item.toMap();
     map['id'] = _nextWatchedId++;
     _watched.add(map);

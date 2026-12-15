@@ -20,10 +20,12 @@ con filtri, liste salvate e modalità di scelta per una persona, una coppia o un
   pool in memoria; il pool si completa solo quando è esaurito (pagine casuali 1..500) o se
   cambiano i filtri.
 - **Azioni sui film**: preferiti e "da vedere" sono toggle (ricliccare rimuove), "già visto"
-  separato. Lo stato delle icone viene letto dal database/provider: nessuna conferma
-  inopportuna (SnackBar) sulle azioni, solo sugli errori.
+  separato. Segnando un film come visto esce subito da "Da vedere" ed entra in "Visti", con
+  contatori aggiornati. Lo stato delle icone viene letto dal database/provider: nessuna
+  conferma inopportuna (SnackBar) sulle azioni, solo sugli errori.
 - **Cronologia automatica**: ogni film estratto finisce nella cronologia (ultimi 5, upsert per
-  tmdb_id: se il film ritorna, si aggiorna la data invece di duplicarlo).
+  tmdb_id: se il film ritorna, si aggiorna la data invece di duplicarlo). Le voci sono
+  cliccabili e aprono la scheda del film.
 
 ### Modalità 2 — Serata tra amici
 Ogni partecipante propone un genere o un film; si vota e si stila la classifica. In caso di
@@ -49,6 +51,8 @@ a…" è legato alla selezione attiva.
   locali) e pulsante filtri con bottom sheet — ordinamento (A-Z/Z-A/voto), genere (scelta
   multipla) e visti/non visti, combinabili tra loro; indicatore filtri attivi e "Reimposta".
 - Temi chiaro/scuro/sistema, chiave API TMDB in secure storage.
+- **Tutorial guidato**: guida in-app a spot di 8 passi al primo avvio (riavviabile o
+  disattivabile da Impostazioni → Tutorial).
 - Cache locale (vedi sotto).
 
 ## Cache e uso dell'API TMDB
@@ -88,8 +92,11 @@ lib/
 ├── controllers/              AppController, RandomController, CouplesController,
 │                             FriendsController (ChangeNotifier + provider)
 ├── screens/                  RandomScreen, ListsScreen, CouplesScreen, FriendsScreen,
-│                             HomeScreen, SettingsScreen, MovieDetailScreen, ApiKeyScreen
-└── widgets/                  MovieCard, state views (loading/empty/error), …
+│                             HomeScreen, SettingsScreen, MovieDetailScreen, ApiKeyScreen,
+│                             SearchScreen
+├── tutorial/                 guida in-app (controller, overlay a spot, passi, bersagli)
+└── widgets/                  MovieCard, MovieListActions, WatchedActionButton, state views
+                              (loading/empty/error), …
 ```
 
 ### Database (schema v8)
@@ -153,7 +160,7 @@ o servizi a pagamento non sono consentiti** senza permesso dell'autore.
 ## Test
 
 ```
-flutter test        # 182 test (unit + widget)
+flutter test        # 228 test (unit + widget)
 flutter analyze
 dart format lib test
 ```

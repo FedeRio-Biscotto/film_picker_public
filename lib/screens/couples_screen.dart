@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../controllers/couples_controller.dart';
 import '../models/movie.dart';
+import '../tutorial/tutorial_targets.dart';
 import '../widgets/movie_actions.dart';
 import '../widgets/movie_card.dart';
 import '../widgets/state_views.dart';
@@ -41,19 +44,44 @@ class _CouplesScreenState extends State<CouplesScreen> {
   /// "non hai ancora cercato" da "la ricerca non ha prodotto nulla".
   bool _searchDone = false;
 
+  /// Timer del debounce della ricerca: attende che l'utente smetta di
+  /// digitare prima di chiamare il servizio, così un titolo lungo non
+  /// scatena una richiesta TMDB per ogni tasto premuto.
+  Timer? _searchDebounce;
+
   @override
   void initState() {
     super.initState();
     final c = context.read<CouplesController>();
-    c.loadProfiles();
-    c.loadGenres();
-    c.loadFilms();
+    // I caricamenti partono DOPO il primo frame: CouplesController.loadFilms
+    // notifica gli listener in modo sincrono (stato "loading"), e farlo
+    // durante la build segnerebbe il provider come dirty mentre il framework
+    // sta già costruendo (assertion in debug + notifica persa). Un frame di
+    // ritardo è invisibile all'utente.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      c.loadProfiles();
+      c.loadGenres();
+      c.loadFilms();
+    });
   }
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _searchCtrl.dispose();
     super.dispose();
+  }
+
+  /// Handler di [TextField.onChanged]: debounce di 400 ms prima di cercare.
+  /// Svuotare il campo azzera i risultati subito (nessuna richiesta in volo).
+  void _onQueryChanged(String query) {
+    _searchDebounce?.cancel();
+    if (query.trim().isEmpty) {
+      _search(query);
+      return;
+    }
+    _searchDebounce =
+        Timer(const Duration(milliseconds: 400), () => _search(query));
   }
 
   Future<void> _search(String query) async {
@@ -205,37 +233,41 @@ class _CouplesScreenState extends State<CouplesScreen> {
             _ProfileTabs(controller: c),
             const SizedBox(height: 16),
             const SectionHeader(title: 'Aggiungi un film'),
-            TextField(
-              controller: _searchCtrl,
-              decoration: InputDecoration(
-                hintText: 'Cerca un film per titolo…',
-                prefixIcon: const Icon(Icons.search),
-                suffixIcon: _searching
-                    ? const Padding(
-                        padding: EdgeInsets.all(12),
-                        child: SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                      )
-                    : _searchCtrl.text.isNotEmpty
-                        ? IconButton(
-                            icon: const Icon(Icons.clear),
-                            onPressed: () {
-                              _searchGen++; // invalida ricerche in volo
-                              _searchCtrl.clear();
-                              setState(() {
-                                _searchResults = [];
-                                _searchDone = false;
-                                _lastQuery = '';
-                              });
-                            },
-                          )
-                        : null,
-                border: const OutlineInputBorder(),
+            KeyedSubtree(
+              key: tutorialCouplesSearchKey,
+              child: TextField(
+                controller: _searchCtrl,
+                decoration: InputDecoration(
+                  hintText: 'Cerca un film per titolo…',
+                  prefixIcon: const Icon(Icons.search),
+                  suffixIcon: _searching
+                      ? const Padding(
+                          padding: EdgeInsets.all(12),
+                          child: SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                        )
+                      : _searchCtrl.text.isNotEmpty
+                          ? IconButton(
+                              icon: const Icon(Icons.clear),
+                              onPressed: () {
+                                _searchDebounce?.cancel();
+                                _searchGen++; // invalida ricerche in volo
+                                _searchCtrl.clear();
+                                setState(() {
+                                  _searchResults = [];
+                                  _searchDone = false;
+                                  _lastQuery = '';
+                                });
+                              },
+                            )
+                          : null,
+                  border: const OutlineInputBorder(),
+                ),
+                onChanged: _onQueryChanged,
               ),
-              onChanged: _search,
             ),
             if (_searchingError) ...[
               const SizedBox(height: 8),
@@ -430,6 +462,9 @@ class _GenreFilter extends StatelessWidget {
         DropdownButtonFormField<int>(
           key: ValueKey(controller.genreFilterId),
           initialValue: controller.genreFilterId,
+          // isExpanded: senza questo il testo dell'item non va in Expanded
+          // e con nomi di genere lunghi il Row interno va in overflow.
+          isExpanded: true,
           decoration: const InputDecoration(
             prefixIcon: Icon(Icons.category_outlined),
             border: OutlineInputBorder(),

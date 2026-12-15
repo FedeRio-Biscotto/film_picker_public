@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../controllers/app_controller.dart';
 import '../controllers/friends_controller.dart';
 import '../models/movie.dart';
+import '../tutorial/tutorial_targets.dart';
 import '../widgets/movie_actions.dart';
 import '../widgets/movie_card.dart';
 import '../widgets/state_views.dart';
@@ -13,10 +16,15 @@ import 'random_screen.dart';
 /// Modalità 2 — "Serata tra amici".
 ///
 /// Fase 1 "Proposte": ogni partecipante sceglie un genere OPPURE un film
-/// specifico (ricerca). Fase 2 "Votazione": ogni partecipante vota per UNA
-/// proposta; il vincitore è la proposta con più voti; in caso di parità si
-/// può estrarre il vincitore a sorteggio (P2-7). La classifica è sempre
-/// visibile.
+/// specifico (ricerca). Fase 2 "Votazione" A TURNI: il telefono si passa di
+/// persona in persona; per ognuna una schermata di passaggio ("Tocca a X:
+/// passagli il telefono") seguita dalle sole opzioni di voto di quella
+/// persona, con "Indietro" e "Continua" (attivo solo con scelta valida). Le
+/// scelte degli altri non sono visibili a chi vota dopo; "Indietro" (anche
+/// il tasto di sistema) torna al passo precedente senza perdere né contare
+/// due volte i voti. Il vincitore è la proposta con più voti; in caso di
+/// parità si può estrarre il vincitore a sorteggio (P2-7). La classifica è
+/// sempre visibile nei risultati.
 class FriendsScreen extends StatefulWidget {
   const FriendsScreen({super.key});
 
@@ -27,6 +35,11 @@ class FriendsScreen extends StatefulWidget {
 class _FriendsScreenState extends State<FriendsScreen> {
   bool _voting = false;
 
+  /// Stato della votazione a turni: di chi è il turno e quale schermata
+  /// mostrarci (passaggio / scelte della persona / risultati).
+  int _voterIndex = 0;
+  _VoteStep _step = _VoteStep.handoff;
+
   @override
   void initState() {
     super.initState();
@@ -35,13 +48,113 @@ class _FriendsScreenState extends State<FriendsScreen> {
 
   void _reset() {
     context.read<FriendsController>().reset();
-    setState(() => _voting = false);
+    setState(() {
+      _voting = false;
+      _voterIndex = 0;
+      _step = _VoteStep.handoff;
+    });
+  }
+
+  void _startVoting() {
+    setState(() {
+      _voting = true;
+      _voterIndex = 0;
+      _step = _VoteStep.handoff;
+    });
+  }
+
+  void _backToProposals() {
+    setState(() {
+      _voting = false;
+      _voterIndex = 0;
+      _step = _VoteStep.handoff;
+    });
+  }
+
+  /// "Continua": dal turno attuale a quello successivo; dopo l'ultimo si
+  /// mostra il riepilogo con i risultati.
+  void _advance() {
+    final last = _voterIndex >=
+        context.read<FriendsController>().participants.length - 1;
+    setState(() {
+      if (last) {
+        _step = _VoteStep.results;
+      } else {
+        _voterIndex++;
+        _step = _VoteStep.handoff;
+      }
+    });
+  }
+
+  /// "Indietro" (pulsante e tasto di sistema Android): al passo precedente.
+  /// I voti non si perdono e non si contano due volte: vivono nel controller
+  /// keyed per persona e ri-votare sovrascrive la stessa voce.
+  void _goBackStep() {
+    final n = context.read<FriendsController>().participants.length;
+    switch (_step) {
+      case _VoteStep.vote:
+        // Alla schermata di passaggio della persona che sta votando.
+        setState(() => _step = _VoteStep.handoff);
+      case _VoteStep.handoff:
+        if (_voterIndex == 0) {
+          // Dalla prima: conferma prima di annullare l'intera votazione.
+          _confirmCancel();
+        } else {
+          // Al turno della persona precedente: ha già votato, quindi si
+          // mostra prima la schermata di passaggio (poi le sue scelte, con
+          // il voto già espresso pre-selezionato).
+          setState(() => _voterIndex--);
+        }
+      case _VoteStep.results:
+        // All'ultimo turno (passaggio prima, come sopra).
+        setState(() {
+          _voterIndex = n - 1;
+          _step = _VoteStep.handoff;
+        });
+    }
+  }
+
+  Future<void> _confirmCancel() async {
+    final conferma = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Annullare la votazione?'),
+        content: const Text(
+          'Tornerai alla fase delle proposte. I voti già espressi restano '
+          'salvati: riaprendo la votazione li troverai pre-selezionati.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Mantieni la votazione'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Torna alle proposte'),
+          ),
+        ],
+      ),
+    );
+    if (conferma == true && mounted) _backToProposals();
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final c = context.watch<FriendsController>();
+
+    // Votazione a turni: schermate a tutto schermo (senza AppBar), una per
+    // persona più i risultati finali. Il tasto di sistema back segue le
+    // stesse regole del pulsante "Indietro".
+    if (_voting && c.participants.isNotEmpty) {
+      return PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _goBackStep();
+        },
+        child: _buildVotingFlow(theme, c),
+      );
+    }
 
     return Scaffold(
       appBar: AppBar(
@@ -98,92 +211,364 @@ class _FriendsScreenState extends State<FriendsScreen> {
                 title: 'Nessun partecipante',
                 subtitle:
                     'Aggiungi le persone della serata e fai proporre loro un genere o un film.',
-                action: FilledButton.icon(
-                  onPressed: () => c.addParticipant(),
-                  icon: const Icon(Icons.person_add_outlined),
-                  label: const Text('Aggiungi partecipante'),
+                // Stessa GlobalKey del pulsante "Aggiungi partecipante" più
+                // sotto: i due rami (lista vuota / con proposte) sono
+                // mutuamente esclusivi, quindi il target del tutorial è
+                // sempre presente.
+                action: KeyedSubtree(
+                  key: tutorialFriendsAddKey,
+                  child: FilledButton.icon(
+                    onPressed: () => c.addParticipant(),
+                    icon: const Icon(Icons.person_add_outlined),
+                    label: const Text('Aggiungi partecipante'),
+                  ),
                 ),
               )
             else ...[
-              if (!_voting) ...[
-                SectionHeader(title: 'Proposte'),
-                Text(
-                  'Ogni persona sceglie un genere oppure un film specifico.',
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
+              SectionHeader(title: 'Proposte'),
+              Text(
+                'Ogni persona sceglie un genere oppure un film specifico.',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
                 ),
-                const SizedBox(height: 12),
-                ...c.participants.asMap().entries.map(
-                      (e) => _ParticipantCard(
-                        controller: c,
-                        participant: e.value,
-                        index: e.key,
-                      ),
+              ),
+              const SizedBox(height: 12),
+              ...c.participants.asMap().entries.map(
+                    (e) => _ParticipantCard(
+                      controller: c,
+                      participant: e.value,
+                      index: e.key,
                     ),
-                const SizedBox(height: 12),
-                OutlinedButton.icon(
+                  ),
+              const SizedBox(height: 12),
+              KeyedSubtree(
+                key: tutorialFriendsAddKey,
+                child: OutlinedButton.icon(
                   onPressed: () => c.addParticipant(),
                   icon: const Icon(Icons.person_add_outlined),
                   label: const Text('Aggiungi partecipante'),
                 ),
-                const SizedBox(height: 16),
+              ),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                onPressed: c.allProposalsComplete ? _startVoting : null,
+                icon: const Icon(Icons.how_to_vote_outlined),
+                label: const Text('Passa alla votazione'),
+                style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                ),
+              ),
+              if (!c.allProposalsComplete)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    'Completa tutte le proposte per passare alla votazione.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+            ],
+            const SizedBox(height: 24),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Schermata corrente della votazione a turni.
+  Widget _buildVotingFlow(ThemeData theme, FriendsController c) {
+    switch (_step) {
+      case _VoteStep.handoff:
+        return _HandoffView(
+          participant: c.participants[_voterIndex],
+          position: _voterIndex + 1,
+          total: c.participants.length,
+          onStart: () => setState(() => _step = _VoteStep.vote),
+        );
+      case _VoteStep.vote:
+        return _TurnVoteView(
+          controller: c,
+          index: _voterIndex,
+          onBack: _goBackStep,
+          onContinue: _advance,
+        );
+      case _VoteStep.results:
+        return _TurnResultsView(
+          controller: c,
+          onBackToProposals: _backToProposals,
+          onRestart: () => setState(() {
+            _voterIndex = 0;
+            _step = _VoteStep.handoff;
+          }),
+        );
+    }
+  }
+}
+
+/// Passaggi della votazione a turni.
+enum _VoteStep { handoff, vote, results }
+
+/// Schermata di passaggio: "Tocca a X — passagli il telefono". Nasconde ogni
+/// informazione sulla votazione finché il telefono non è nelle mani giuste.
+class _HandoffView extends StatelessWidget {
+  final FriendParticipant participant;
+  final int position;
+  final int total;
+  final VoidCallback onStart;
+
+  const _HandoffView({
+    required this.participant,
+    required this.position,
+    required this.total,
+    required this.onStart,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Turno $position di $total',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 32),
+                Icon(
+                  Icons.smartphone_outlined,
+                  size: 72,
+                  color: theme.colorScheme.primary,
+                ),
+                const SizedBox(height: 24),
+                Text(
+                  'Tocca a ${participant.name}',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.headlineMedium?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Passagli il telefono',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 48),
                 FilledButton.icon(
-                  onPressed: c.allProposalsComplete
-                      ? () => setState(() => _voting = true)
-                      : null,
-                  icon: const Icon(Icons.how_to_vote_outlined),
-                  label: const Text('Passa alla votazione'),
+                  onPressed: onStart,
+                  icon: const Icon(Icons.play_arrow),
+                  label: const Text('Inizia'),
                   style: FilledButton.styleFrom(
                     padding: const EdgeInsets.symmetric(vertical: 16),
                   ),
                 ),
-                if (!c.allProposalsComplete)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Text(
-                      'Completa tutte le proposte per passare alla votazione.',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-                  ),
-              ] else ...[
-                SectionHeader(title: 'Votazione'),
-                Text(
-                  'Ogni persona vota per una proposta. Il vincitore è la proposta con più voti.',
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                ...c.participants.map(
-                  (p) => _VotingCard(controller: c, participant: p),
-                ),
-                const SizedBox(height: 16),
-                if (c.allVoted) ...[
-                  _ResultsSection(controller: c),
-                ] else
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: Text(
-                      'Voti obbligatori: ${c.votes.length}/${c.participants.length}',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-                  ),
-                const SizedBox(height: 16),
-                OutlinedButton.icon(
-                  onPressed: () => setState(() => _voting = false),
-                  icon: const Icon(Icons.arrow_back),
-                  label: const Text('Modifica proposte'),
-                ),
               ],
-            ],
-            const SizedBox(height: 24),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Schermata di voto DI UNA sola persona: solo le opzioni votabili (stesse
+/// di prima), il voto precedente pre-selezionato, "Indietro" e "Continua"
+/// (quest'ultimo attivo solo con scelta valida). Nessun riferimento ai voti
+/// o alle scelte degli altri.
+class _TurnVoteView extends StatelessWidget {
+  final FriendsController controller;
+  final int index;
+  final VoidCallback onBack;
+  final VoidCallback onContinue;
+
+  const _TurnVoteView({
+    required this.controller,
+    required this.index,
+    required this.onBack,
+    required this.onContinue,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final c = controller;
+    final p = c.participants[index];
+    final myVote = c.votes[p.id];
+
+    return Scaffold(
+      body: SafeArea(
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${p.name} vota per…',
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Turno ${index + 1} di ${c.participants.length} — '
+                    'una sola scelta, poi passa il telefono.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: RadioGroup<int>(
+                  groupValue: myVote,
+                  onChanged: (v) {
+                    if (v != null) c.castVote(p.id, v);
+                  },
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: c.participants.asMap().entries.map(
+                      (e) {
+                        final idx = e.key;
+                        final proposal = e.value.proposal;
+                        final isChosen = myVote == idx;
+                        return RadioListTile<int>(
+                          contentPadding: EdgeInsets.zero,
+                          value: idx,
+                          title: Text(
+                            '${e.value.name}: ${proposal.label}',
+                            style: theme.textTheme.bodyLarge?.copyWith(
+                              fontWeight: isChosen ? FontWeight.w700 : null,
+                              color:
+                                  isChosen ? theme.colorScheme.primary : null,
+                            ),
+                          ),
+                        );
+                      },
+                    ).toList(),
+                  ),
+                ),
+              ),
+            ),
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Row(
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: onBack,
+                      icon: const Icon(Icons.arrow_back),
+                      label: const Text('Indietro'),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: FilledButton.icon(
+                        // Attivo solo quando la scelta è valida (voto
+                        // presente: prima scelta o precedente già espresso).
+                        onPressed: myVote != null ? onContinue : null,
+                        icon: const Icon(Icons.check),
+                        label: const Text('Continua'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Risultati finali: riepilogo in alto, sezione vincitori/classifica come
+/// prima sotto. Se i voti sono stati azzerati ("Ricomincia voti"), offre di
+/// ricominciare la votazione a turni.
+class _TurnResultsView extends StatelessWidget {
+  final FriendsController controller;
+  final VoidCallback onBackToProposals;
+  final VoidCallback onRestart;
+
+  const _TurnResultsView({
+    required this.controller,
+    required this.onBackToProposals,
+    required this.onRestart,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final c = controller;
+    return Scaffold(
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            if (c.allVoted) ...[
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.secondaryContainer,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.how_to_vote,
+                        color: theme.colorScheme.onSecondaryContainer),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Votazione completata: ${c.participants.length} '
+                        'voti espressi da ${c.participants.length} persone.',
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: theme.colorScheme.onSecondaryContainer,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              _ResultsSection(controller: c),
+              const SizedBox(height: 16),
+              OutlinedButton.icon(
+                onPressed: onBackToProposals,
+                icon: const Icon(Icons.arrow_back),
+                label: const Text('Modifica proposte'),
+              ),
+            ] else
+              Padding(
+                padding: const EdgeInsets.only(top: 48),
+                child: EmptyState(
+                  icon: Icons.how_to_vote_outlined,
+                  title: 'Voti azzerati',
+                  subtitle: 'La votazione è da ricominciare dal primo.',
+                  action: FilledButton.icon(
+                    onPressed: onRestart,
+                    icon: const Icon(Icons.replay),
+                    label: const Text('Ricomincia la votazione'),
+                  ),
+                ),
+              ),
           ],
         ),
       ),
@@ -220,6 +605,10 @@ class _ParticipantCardState extends State<_ParticipantCard> {
   bool _searchError = false;
   bool _searchDone = false;
 
+  /// Timer del debounce della ricerca: come in CouplesScreen, evita una
+  /// richiesta TMDB per ogni tasto premuto.
+  Timer? _searchDebounce;
+
   @override
   void initState() {
     super.initState();
@@ -228,9 +617,21 @@ class _ParticipantCardState extends State<_ParticipantCard> {
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _nameCtrl.dispose();
     _searchCtrl.dispose();
     super.dispose();
+  }
+
+  /// Handler di [TextField.onChanged]: debounce di 400 ms prima di cercare.
+  void _onQueryChanged(String query) {
+    _searchDebounce?.cancel();
+    if (query.trim().isEmpty) {
+      _search(query);
+      return;
+    }
+    _searchDebounce =
+        Timer(const Duration(milliseconds: 400), () => _search(query));
   }
 
   Future<void> _search(String query) async {
@@ -389,6 +790,7 @@ class _ParticipantCardState extends State<_ParticipantCard> {
                         icon: const Icon(Icons.edit_outlined),
                         onPressed: () {
                           c.setProposalType(p.id, 'movie');
+                          _searchDebounce?.cancel();
                           _searchCtrl.clear();
                           setState(() => _searchResults = []);
                         },
@@ -414,7 +816,7 @@ class _ParticipantCardState extends State<_ParticipantCard> {
                         : null,
                     border: const OutlineInputBorder(),
                   ),
-                  onChanged: _search,
+                  onChanged: _onQueryChanged,
                 ),
               if (_searchError)
                 Padding(
@@ -477,69 +879,6 @@ class _ParticipantCardState extends State<_ParticipantCard> {
   }
 }
 
-/// Scheda di votazione per una persona.
-class _VotingCard extends StatelessWidget {
-  final FriendsController controller;
-  final FriendParticipant participant;
-
-  const _VotingCard({required this.controller, required this.participant});
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final c = controller;
-    final myVote = c.votes[participant.id];
-
-    return Card(
-      margin: const EdgeInsets.only(bottom: 10),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              '${participant.name} vota per…',
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 6),
-            RadioGroup<int>(
-              groupValue: myVote,
-              onChanged: (v) {
-                if (v != null) c.castVote(participant.id, v);
-              },
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: c.participants.asMap().entries.map(
-                  (e) {
-                    final idx = e.key;
-                    final proposal = e.value.proposal;
-                    final isChosen = myVote == idx;
-                    return RadioListTile<int>(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      value: idx,
-                      title: Text(
-                        '${e.value.name}: ${proposal.label}',
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          fontWeight: isChosen ? FontWeight.w700 : null,
-                          color: isChosen ? theme.colorScheme.primary : null,
-                        ),
-                      ),
-                    );
-                  },
-                ).toList(),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 /// Risultati: vincitore + classifica.
 class _ResultsSection extends StatelessWidget {
   final FriendsController controller;
@@ -561,12 +900,14 @@ class _ResultsSection extends StatelessWidget {
     // respective `if` qui sotto.
     final winnerProposal =
         winner != null ? c.participants[winner].proposal : null;
-    final winnerMovie = (winnerProposal != null && winnerProposal.type == 'movie')
-        ? winnerProposal.movie
-        : null;
-    final winnerGenreId = (winnerProposal != null && winnerProposal.type == 'genre')
-        ? winnerProposal.genreId
-        : null;
+    final winnerMovie =
+        (winnerProposal != null && winnerProposal.type == 'movie')
+            ? winnerProposal.movie
+            : null;
+    final winnerGenreId =
+        (winnerProposal != null && winnerProposal.type == 'genre')
+            ? winnerProposal.genreId
+            : null;
 
     return Card(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -659,15 +1000,12 @@ class _ResultsSection extends StatelessWidget {
                               ),
                               FavoriteActionButton(
                                 isFav: app.isFavorite(winnerMovie),
-                                onToggle: () =>
-                                    app.toggleFavorite(winnerMovie),
+                                onToggle: () => app.toggleFavorite(winnerMovie),
                               ),
                               WatchedActionButton(
-                                isWatched:
-                                    app.watchedFor(winnerMovie) != null,
+                                isWatched: app.watchedFor(winnerMovie) != null,
                                 onToggle: () {
-                                  final item =
-                                      app.watchedFor(winnerMovie);
+                                  final item = app.watchedFor(winnerMovie);
                                   if (item != null && item.id != null) {
                                     app.removeWatchedItem(item.id!);
                                   } else {
@@ -687,8 +1025,7 @@ class _ResultsSection extends StatelessWidget {
                             onPressed: () => Navigator.of(context).push(
                               MaterialPageRoute(
                                 builder: (_) => RandomScreen(
-                                  preset:
-                                      RandomPreset(genreId: winnerGenreId),
+                                  preset: RandomPreset(genreId: winnerGenreId),
                                 ),
                               ),
                             ),
