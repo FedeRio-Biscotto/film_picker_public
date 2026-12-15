@@ -46,6 +46,14 @@ function(APPLY_STANDARD_SETTINGS TARGET)
   target_compile_definitions(${TARGET} PRIVATE "$<$<NOT:$<CONFIG:Debug>>:NDEBUG>")
 endfunction()
 
+# clang >= 19 depreca `operator "" _json` (spazio prima dell'identifier), usato
+# dal nlohmann/json incluso in flutter_secure_storage_linux: con -Werror
+# (APPLY_STANDARD_SETTINGS) la build Linux fallisce. Sopprime la diagnostica
+# solo dove il flag esiste (guardia sulla versione del compilatore).
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT CMAKE_CXX_COMPILER_VERSION VERSION_LESS 19.0)
+  add_compile_options(-Wno-deprecated-literal-operator)
+endif()
+
 # Flutter library and tool build rules.
 set(FLUTTER_MANAGED_DIR "${CMAKE_CURRENT_SOURCE_DIR}/flutter")
 add_subdirectory(${FLUTTER_MANAGED_DIR})
