@@ -47,14 +47,16 @@ jobs:
       - name: Pacchettizza
         run: |
           TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          TAG_NUM="${TAG#v}"
           cd build/linux/x64/release/bundle
-          tar -czf "$GITHUB_WORKSPACE/film-picker-${TAG}-linux-x64.tar.gz" .
+          tar -czf "$GITHUB_WORKSPACE/film-picker-${TAG_NUM}-linux-x64.tar.gz" .
       - name: Carica sulla release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${{ github.event.inputs.tag || github.ref_name }}"
-          gh release upload "$TAG" "film-picker-${TAG}-linux-x64.tar.gz" --clobber --repo "$GITHUB_REPOSITORY"
+          TAG_NUM="${TAG#v}"
+          gh release upload "$TAG" "film-picker-${TAG_NUM}-linux-x64.tar.gz" --clobber --repo "$GITHUB_REPOSITORY"
 
   ios:
     runs-on: macos-latest
@@ -72,12 +74,17 @@ jobs:
         id: collect
         run: |
           TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          TAG_NUM="${TAG#v}"
           if compgen -G "build/ios/ipa/*.ipa" > /dev/null; then
-            cp build/ios/ipa/*.ipa "film-picker-${TAG}-ios-unsigned.ipa"
-            echo "name=film-picker-${TAG}-ios-unsigned.ipa" >> "$GITHUB_OUTPUT"
+            cp build/ios/ipa/*.ipa "film-picker-${TAG_NUM}-ios-unsigned.ipa"
+            echo "name=film-picker-${TAG_NUM}-ios-unsigned.ipa" >> "$GITHUB_OUTPUT"
+          elif [ -d "build/ios/archive/Runner.xcarchive" ]; then
+            # con --no-codesign Flutter salta l'export IPA: resta l'archive non firmato
+            (cd build/ios/archive && zip -qry "$GITHUB_WORKSPACE/film-picker-${TAG_NUM}-ios-unsigned.zip" Runner.xcarchive)
+            echo "name=film-picker-${TAG_NUM}-ios-unsigned.zip" >> "$GITHUB_OUTPUT"
           elif [ -d "build/ios/iphoneos/Runner.app" ]; then
-            (cd build/ios/iphoneos && zip -qr "$GITHUB_WORKSPACE/film-picker-${TAG}-ios-unsigned.zip" Runner.app)
-            echo "name=film-picker-${TAG}-ios-unsigned.zip" >> "$GITHUB_OUTPUT"
+            (cd build/ios/iphoneos && zip -qry "$GITHUB_WORKSPACE/film-picker-${TAG_NUM}-ios-unsigned.zip" Runner.app)
+            echo "name=film-picker-${TAG_NUM}-ios-unsigned.zip" >> "$GITHUB_OUTPUT"
           else
             echo "::error::Nessun artefatto iOS trovato"
             exit 1
